@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ManualDataItem, ManualDataStatus } from "../../../api";
+import type { ManualDataItem, ManualDataStatus } from "../../api";
 import { counts, foldedByDefault, oldest, parseFilter, summary } from "./status";
 
 const item = (status: ManualDataStatus, o: Partial<ManualDataItem> = {}): ManualDataItem => ({

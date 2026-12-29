@@ -158,7 +158,7 @@ export function addPrice(db: Db, date: string, price: number): Price {
   return db
     .insert(fuelPrices)
     .values({ date, price })
-    .onConflictDoUpdate({ target: fuelPrices.date, set: { price } })
+    .onConflictDoUpdate({ target: fuelPrices.date, set: { price, fillId: null } })
     .returning({ id: fuelPrices.id, date: fuelPrices.date, price: fuelPrices.price })
     .get();
 }

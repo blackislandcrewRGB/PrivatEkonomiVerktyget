@@ -673,6 +673,8 @@ describe("Översikt", () => {
     // Goes to Prylar, where the intent opens that one.
     expect(navigated).toHaveBeenCalledWith("items");
 
+    // Only good to know: folded until asked for.
+    await userEvent.click(screen.getByRole("button", { name: /^Bra att veta/ }));
     const maybe = screen.getByText(/är det en pryl\?/).closest("li")!;
     await userEvent.click(within(maybe).getByRole("button", { name: "Skapa pryl" }));
     // The dialog is the app's own, filled in from that row.
@@ -721,14 +723,35 @@ describe("Översikt", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("what is typed in by hand has a tab of its own, last in the row", async () => {
-    window.history.replaceState(null, "", "/");
+  it("the old address of Fyll i leads to the page", async () => {
+    window.history.replaceState(null, "", "/?flik=att-fylla-i&status=late");
     renderOverview();
-    await userEvent.click(await screen.findByRole("button", { name: "Att fylla i" }));
-    expect(window.location.search).toBe("?flik=att-fylla-i");
-    expect(await screen.findByText("Inget att fylla i än")).toBeInTheDocument();
-    expect(screen.queryByText("Att göra")).not.toBeInTheDocument();
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe("/fyll-i?status=late"));
     window.history.replaceState(null, "", "/");
+  });
+
+  it("Att göra keeps what is to be filled in apart, and folds what is only good to know", async () => {
+    const finding = (kind: string, text: string) => ({ id: `w-${kind}`, kind: "watch", text, finding: { key: kind, kind, text, date: "2026-09-20", transactionId: 4 } });
+    routes["GET /overview"] = {
+      ...overview(),
+      tasks: [
+        finding("new_merchant", "Ny handlare: EXEMPELAFFÄREN"),
+        { id: "review", kind: "review", text: "3 att granska", count: 3 },
+        { id: "fuel", kind: "fuel_shifts", text: "Fyll i passen för oktober" },
+        finding("pension_stale", "Pensionen är 14 månader gammal"),
+      ],
+    };
+    renderOverview();
+    const card = (await screen.findByRole("heading", { name: /^Att göra/ })).closest("section")!;
+    // What is only good to know isn't counted.
+    expect(within(card).getByRole("heading", { name: /^Att göra/ })).toHaveTextContent("Att göra3");
+    const list = within(card).getByRole("heading", { name: "Att fylla i" }).parentElement!.nextElementSibling!;
+    expect([...list.querySelectorAll("li")].map((li) => li.getAttribute("data-finding") ?? li.getAttribute("data-task"))).toEqual(["fuel_shifts", "pension_stale"]);
+    expect(screen.queryByText(/Ny handlare/)).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: /^Bra att veta/ }));
+    expect(screen.getByText(/Ny handlare/)).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Allt på Fyll i ›" }));
+    expect(navigated).toHaveBeenCalledWith("fillin");
   });
 
   it("Ekonomisk situation: the money in total, and whether the buffer would carry three months", async () => {
@@ -781,7 +804,7 @@ describe("Översikt", () => {
     window.history.replaceState(null, "", "/");
     renderOverview();
     const tabs = within(await screen.findByRole("navigation", { name: "Flikar" })).getAllByRole("button").map((b) => b.textContent);
-    expect(tabs).toEqual(["Översikt", "Kassaflöde 90 dagar", "Ekonomisk situation", "Pension", "Att fylla i"]);
+    expect(tabs).toEqual(["Översikt", "Kassaflöde 90 dagar", "Ekonomisk situation", "Pension"]);
     await userEvent.click(screen.getByRole("button", { name: "Pension" }));
     expect(window.location.search).toBe("?flik=pension");
     expect(screen.queryByRole("radiogroup", { name: "Vems utgifter" })).not.toBeInTheDocument();

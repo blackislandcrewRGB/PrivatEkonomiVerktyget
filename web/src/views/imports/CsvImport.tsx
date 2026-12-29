@@ -40,6 +40,7 @@ export function CsvImport({
   onNewAccount,
   onImported,
   preferAccountId = null,
+  initialFile = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -48,6 +49,8 @@ export function CsvImport({
   onImported: () => void;
   /** An account just made here: it is the one to pick. */
   preferAccountId?: number | null;
+  /** A file already dropped: opened with it. */
+  initialFile?: File | null;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -59,6 +62,13 @@ export function CsvImport({
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const candidates = accounts.filter((a) => a.source === "csv" || a.source === null);
+
+  useEffect(() => {
+    if (!open || !initialFile) return;
+    setMapping(null);
+    setPreview(null);
+    setFile(initialFile);
+  }, [open, initialFile]);
 
   // An account just made is the one to use.
   useEffect(() => {

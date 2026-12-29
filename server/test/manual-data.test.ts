@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { payslips, pensionStatements, settlements, taxTableRows, workShifts } from "../src/db/schema.js";
+import { accounts, payslips, pensionStatements, settlements, taxTableRows, transactions, workShifts } from "../src/db/schema.js";
+import { getCategoryPathMap } from "../src/db/seed.js";
+import { saveFill } from "../src/fuel/fills.js";
 import { createApp } from "../src/app.js";
 import { manualData, STATUS_ORDER, type ManualDataItem } from "../src/manualData/manualData.js";
 import { createPension, savePensionForecast } from "../src/networth/pension.js";
@@ -85,6 +87,41 @@ describe("manual data", () => {
     expect(row(db, "2026-09-15", "settlement")?.status).toBe("overdue");
     db.insert(settlements).values({ month: "2026-08", iPaid: 0, partnerPaid: 0, fromPartner: 0, toPartner: 0, carryIn: 0, result: 0 }).run();
     expect(row(db, "2026-09-15", "settlement")?.status).toBe("ok");
+  });
+
+  it("goes by the occasion, and names the form each figure is typed in", () => {
+    const db = freshDb();
+    const e = pension(db, "2026-09-01");
+    db.insert(workShifts).values({ month: "2026-09", shifts: 12 }).run();
+    expect(row(db, "2026-09-05", "shifts")).toMatchObject({ group: "Varje månad", input: "upload", orByHand: true, link: { view: "commute", anchor: "shifts-title" } });
+    expect(row(db, "2026-09-05", "odometer")).toMatchObject({ group: "När du tankat", link: { anchor: "odometer-reading" } });
+    expect(row(db, "2026-09-05", `pension:${e.id}`)).toMatchObject({ group: "En gång om året", link: { form: { name: "pension", id: e.id } } });
+  });
+
+  it("asks for a fuel receipt when there is a fill-up without one, not because time has passed", () => {
+    const db = freshDb({ seeded: true });
+    db.insert(workShifts).values({ month: "2026-09", shifts: 12 }).run();
+    const fuel = getCategoryPathMap(db).get("Bil/Drivmedel")!;
+    const accountId = db.select().from(accounts).get()!.id;
+    const buy = (date: string, ore: number, note: string | null = null) =>
+      db
+        .insert(transactions)
+        .values({ source: "swedbank", accountId, bookingDate: date, transactionDate: date, descriptionRaw: "MACK", descriptionClean: "EXEMPELMACKEN", amount: -ore, categoryId: fuel, note, fingerprint: `m-${date}` })
+        .returning()
+        .get();
+    // Never used: optional, and not something late.
+    expect(row(db, "2026-09-20", "fuel_fills")?.status).toBe("info");
+    const first = buy("2026-07-28", 100_000);
+    saveFill(db, { date: "2026-07-28", litresE2: 5_000, listPriceOre: 2_000, amountOre: 100_000, transactionId: first.id });
+    expect(row(db, "2026-09-20", "fuel_fills")).toMatchObject({ status: "ok", note: "Inget kvitto saknas." });
+    // The receipt brought the price with it.
+    expect(row(db, "2026-09-20", "fuel_price")).toMatchObject({ status: "ok", asOf: "2026-07-28" });
+    // A trip isn't counted anywhere, so its receipt isn't asked for.
+    buy("2026-09-01", 90_000, "Resa");
+    expect(row(db, "2026-09-20", "fuel_fills")?.status).toBe("ok");
+    buy("2026-09-12", 80_000);
+    expect(row(db, "2026-09-20", "fuel_fills")).toMatchObject({ status: "soon", note: "1 tankning utan kvitto, senast 12/9 EXEMPELMACKEN." });
+    expect(row(db, "2026-11-20", "fuel_fills")?.status).toBe("ok");
   });
 
   it("puts what is late first", () => {

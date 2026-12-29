@@ -17,6 +17,7 @@ import { notify } from "../../components/Toast";
 import { cn } from "../../lib/cn";
 import { BUTTON } from "../settings/ui";
 import { CsvButton, Money, pct, wholeKr } from "./common";
+import { useFormIntent } from "../../shell/intents";
 import { OpeningDialog } from "./OpeningDialog";
 import { CashDialog, InstrumentDialog, InstrumentPanel, TradeDialog } from "./PortfolioDialogs";
 import { allocation, type AllocationKey } from "./savings/allocation";
@@ -51,6 +52,8 @@ export function Portfolio() {
   const [cash, setCash] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [opening, setOpening] = useState(false);
+  useFormIntent("cash", data !== null, () => setCash(true));
+  useFormIntent("trade", data !== null, () => setTrading(true));
 
   const load = useCallback(() => {
     getJson<PortfolioValue>("/savings/portfolio").then(setData, (e: Error) => setError(String(e)));

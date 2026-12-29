@@ -1,11 +1,14 @@
 import { forwardRef, useState } from "react";
 import { ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { useModules } from "../../lib/modules";
 
-const KINDS = ["Swedbank CSV", "Bank Norwegian-export (XLSX) och -faktura (PDF)", "Mastercard-faktura (PDF)", "Mastercard-sidan sparad som PDF", "hyresavier (PDF)", "deklarationskvittenser (PDF)"];
+/** What it takes, in everyday words; the formats per bank are in docs/BANKER.md. */
+const BEFORE = ["Kontoutdrag från banken", "kortfakturor", "hyresavier"];
+const AFTER = ["Avanzas kontobesked", "matkvitton", "deklarationskvittensen"];
 
 /**
- * Importer's drop zone: a white card with a dashed edge, blue while files are
+ * The drop zone for every file the tool reads (files/FileInbox.tsx): a white card with a dashed edge, blue while files are
  * dragged over it. A click anywhere on it or on 'Välj filer' opens the same
  * file picker (the input, passed in through the ref, is the view's: ⌘K's
  * 'Importera fil' clicks it too).
@@ -15,6 +18,8 @@ export const DropZone = forwardRef<HTMLInputElement, { busy: boolean; fileCount:
   inputRef,
 ) {
   const [dragging, setDragging] = useState(false);
+  const { modules } = useModules();
+  const kinds = [...BEFORE, ...(modules.salary ? ["lönespecar"] : []), ...(modules.commute ? ["arbetsschemat"] : []), ...AFTER];
   const pick = () => (inputRef as React.RefObject<HTMLInputElement | null>).current?.click();
   return (
     <div
@@ -40,7 +45,7 @@ export const DropZone = forwardRef<HTMLInputElement, { busy: boolean; fileCount:
       </span>
       <span className="min-w-0 flex-1 basis-60">
         <span className="block text-[15px] font-semibold text-ink">{busy ? `Läser ${fileCount > 1 ? `${fileCount} filer` : "filen"}…` : "Släpp filer här eller klicka"}</span>
-        <span className="mt-0.5 block text-[12px] text-ink-2">{KINDS.join(" · ")}. Gärna flera på en gång.</span>
+        <span className="mt-0.5 block text-[12px] text-ink-2">{kinds.join(", ")}. Verktyget ser själv vad det är och visar det innan något sparas.</span>
       </span>
       <button
         type="button"
@@ -57,7 +62,7 @@ export const DropZone = forwardRef<HTMLInputElement, { busy: boolean; fileCount:
         ref={inputRef}
         type="file"
         multiple
-        accept=".csv,.pdf,.xlsx"
+        accept=".csv,.txt,.pdf,.xlsx,.htm,.html"
         className="hidden"
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => {

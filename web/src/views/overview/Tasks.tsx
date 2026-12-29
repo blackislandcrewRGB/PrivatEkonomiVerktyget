@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import { Banknote, BellRing, CalendarClock, CalendarX2, Check, ChevronDown, CirclePause, Coins, Copy, FileDown, Fuel, Inbox, DatabaseBackup, Landmark, Package, PiggyBank, RefreshCw, Scale, Receipt, ShieldCheck, Store, TrendingUp, TriangleAlert, Undo2, Wallet, X, type LucideIcon, FileText } from "lucide-react";
+import { Banknote, BellRing, CalendarClock, CalendarX2, Check, ChevronDown, ChevronRight, CirclePause, Coins, Copy, FileDown, Fuel, Inbox, DatabaseBackup, Landmark, Package, PiggyBank, RefreshCw, Scale, Receipt, ShieldCheck, Store, TrendingUp, TriangleAlert, Undo2, Wallet, X, type LucideIcon, FileText } from "lucide-react";
 import { sendJson, type Overview, type OverviewTask, type WatchFinding, type WatchKind } from "../../api";
 import { Amount } from "../../components/Amount";
 import { Button } from "../../components/ui/button";
@@ -11,7 +11,7 @@ import { DURATION } from "../../lib/motion";
 import { requestIntent } from "../../shell/intents";
 import { openItemFor } from "../items/ItemDialogHost";
 import { openTransactions } from "../../shell/openTransactions";
-import { navigate, openSettings, type ViewId } from "../../shell/routes";
+import { navigate, openSettings, scrollToAnchor, type ViewId } from "../../shell/routes";
 import { defaultFilters } from "../transactions/filters";
 import { dm, kr } from "./format";
 import { todayIso } from "../../lib/today";
@@ -89,6 +89,16 @@ const CHECK: Variants = {
   gone: { opacity: 1, pathLength: 1, transition: { duration: CHECK_S, ease: "easeOut" } },
 };
 
+/** What a task asks for: a figure or a file, something to do, or nothing at all. */
+type Part = "fill" | "do" | "note";
+const FILL_TASKS: OverviewTask["kind"][] = ["invoice_missing", "stale_balance", "fuel_shifts", "reference_budget"];
+const FILL_FINDINGS: WatchKind[] = ["pension_stale", "pension_forecast_stale", "tax_return_missing"];
+const NOTES: WatchKind[] = ["new_merchant", "unusual_amount", "bet_zone_over", "prices_stale", "fx_missing", "buffer_low", "isk_allowance", "maybe_item"];
+export function partOf(t: OverviewTask): Part {
+  if (t.finding) return FILL_FINDINGS.includes(t.finding.kind) ? "fill" : NOTES.includes(t.finding.kind) ? "note" : "do";
+  return FILL_TASKS.includes(t.kind) ? "fill" : "do";
+}
+
 const iconOf = (t: OverviewTask) => (t.finding ? WATCH_ICON[t.finding.kind] : ICON[t.kind as Exclude<OverviewTask["kind"], "watch">]);
 
 /** The rows a finding is about: its days, account and amount. */
@@ -110,7 +120,9 @@ function showRows(f: WatchFinding) {
 
 /**
  * Att göra: what needs action, each with its button (open, update, mark
- * paid …) and dismissable for the day. Shown only when there is something.
+ * paid …) and dismissable for the day. In three parts: what to do, what to
+ * fill in (with the way to Fyll i, where all of it is) and, folded, what is
+ * only good to know. The count is the first two.
  */
 export function Tasks({
   data,
@@ -125,6 +137,9 @@ export function Tasks({
   const [expanded, setExpanded] = useState<string | null>(null);
   const visible = data.tasks.filter((t) => !dismissed.includes(t.id));
   const hidden = data.tasks.length - visible.length;
+  const part = (p: Part) => visible.filter((t) => partOf(t) === p);
+  const [todo, fill, notes] = [part("do"), part("fill"), part("note")];
+  const [notesOpen, setNotesOpen] = useState(false);
 
   const dismiss = (id: string) => {
     const ids = [...dismissed.filter((d) => data.tasks.some((t) => t.id === d)), id];
@@ -262,7 +277,13 @@ export function Tasks({
       case "salary_late":
         return { label: "Importera", run: () => onNavigate("imports") };
       case "fuel_shifts":
-        return { label: "Fyll i", run: () => onNavigate("commute") };
+        return {
+          label: "Fyll i",
+          run: () => {
+            onNavigate("commute");
+            scrollToAnchor("shifts-title");
+          },
+        };
       case "bank":
         return { label: "Öppna", run: () => openSettings("konton") };
       // The backups are listed under Inställningar › Data, with 'Säkerhetskopiera nu'.
@@ -291,37 +312,10 @@ export function Tasks({
     </button>
   );
 
-  // Nothing to do: one quiet row with a tick.
-  if (visible.length === 0) {
-    return (
-      <section aria-labelledby="tasks-title" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-wallet bg-card px-[18px] py-3 text-[13px] text-ink shadow-card" data-testid="tasks-empty">
-        <span aria-hidden className="flex size-[22px] items-center justify-center rounded-full bg-positive-soft">
-          <Check className="size-3 text-positive-text" strokeWidth={3} />
-        </span>
-        <h2 id="tasks-title" className="font-semibold">
-          Att göra
-        </h2>
-        <span className="text-ink-2">
-          Inget just nu
-          {restoreButton && <> · {restoreButton}</>}
-        </span>
-      </section>
-    );
-  }
-
-  return (
-    <section aria-labelledby="tasks-title" className="rounded-card bg-card py-2 text-ink shadow-card">
-      <div className="flex items-baseline gap-3 px-5 pb-1 pt-3 sm:px-7">
-        <h2 id="tasks-title" className="text-base font-semibold">
-          Att göra
-          <span className="ml-1.5 font-normal text-ink-2">{visible.length}</span>
-        </h2>
-        {restoreButton && <span className="text-xs">{restoreButton}</span>}
-      </div>
-      {(
-        <ul className="divide-y divide-hairline">
-          <AnimatePresence initial={false}>
-          {visible.map((t) => {
+  const list = (tasks: OverviewTask[]) => (
+    <ul className="divide-y divide-hairline">
+      <AnimatePresence initial={false}>
+        {tasks.map((t) => {
             const Icon = iconOf(t);
             const f = t.finding;
             const [a, ...more] = f ? watchActions(f) : [action(t)];
@@ -408,9 +402,61 @@ export function Tasks({
                 )}
               </motion.li>
             );
-          })}
-          </AnimatePresence>
-        </ul>
+        })}
+      </AnimatePresence>
+    </ul>
+  );
+
+  // Nothing at all: one quiet row with a tick.
+  if (visible.length === 0) {
+    return (
+      <section aria-labelledby="tasks-title" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-wallet bg-card px-[18px] py-3 text-[13px] text-ink shadow-card" data-testid="tasks-empty">
+        <span aria-hidden className="flex size-[22px] items-center justify-center rounded-full bg-positive-soft">
+          <Check className="size-3 text-positive-text" strokeWidth={3} />
+        </span>
+        <h2 id="tasks-title" className="font-semibold">
+          Att göra
+        </h2>
+        <span className="text-ink-2">
+          Inget just nu
+          {restoreButton && <> · {restoreButton}</>}
+        </span>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby="tasks-title" className="rounded-card bg-card py-2 text-ink shadow-card">
+      <div className="flex items-baseline gap-3 px-5 pb-1 pt-3 sm:px-7">
+        <h2 id="tasks-title" className="text-base font-semibold">
+          Att göra
+          {todo.length + fill.length > 0 && <span className="ml-1.5 font-normal text-ink-2">{todo.length + fill.length}</span>}
+        </h2>
+        {restoreButton && <span className="text-xs">{restoreButton}</span>}
+      </div>
+      {todo.length > 0 && list(todo)}
+      {todo.length + fill.length === 0 && <p className="px-5 pb-2 text-[13px] text-ink-2 sm:px-7">Inget just nu.</p>}
+      {fill.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between gap-3 border-t border-hairline px-5 pb-1 pt-3 text-[13px] sm:px-7">
+            <h3 className="font-semibold">Att fylla i</h3>
+            <button type="button" className="text-xs text-accent hover:text-accent-hover" onClick={() => onNavigate("fillin")}>
+              Allt på Fyll i ›
+            </button>
+          </div>
+          {list(fill)}
+        </>
+      )}
+      {notes.length > 0 && (
+        <div className="border-t border-hairline">
+          <h3>
+            <button type="button" aria-expanded={notesOpen} onClick={() => setNotesOpen((o) => !o)} className="flex w-full items-center gap-2 px-5 py-2.5 text-left text-[13px] text-ink-2 sm:px-7">
+              <ChevronRight className={cn("size-4 text-ink-3 transition-transform", notesOpen && "rotate-90")} aria-hidden />
+              <span className="font-semibold text-ink">Bra att veta</span> {notes.length}
+            </button>
+          </h3>
+          {notesOpen && list(notes)}
+        </div>
       )}
     </section>
   );

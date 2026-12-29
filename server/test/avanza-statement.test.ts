@@ -16,7 +16,7 @@ import {
 import { netOfDebt, ownFlows, realSavings } from "../src/savings/real.js";
 import { savingsCategoryIds } from "../src/savings/savings.js";
 import { setQuarterValue } from "../src/tax/isk.js";
-import { freshDb } from "./helpers.js";
+import { freshDb, textPdf } from "./helpers.js";
 
 /** A made-up kontobesked in the layout the PDF gives: a line's cells joined by ' | '. */
 function statement(kind: "Investeringssparkonto" | "Kreditkonto", from: string, to: string, opening: string, closing: string, rows: string[]) {
@@ -179,5 +179,24 @@ describe("Avanza's kontobesked", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toMatch(/PDF|kontobesked/);
   });
-});
 
+  it("is looked at first with dryRun, which saves nothing and says what it replaces", async () => {
+    const db = freshDb();
+    const app = createApp(db, { databasePath: ":memory:" });
+    const send = async (dry: boolean) => {
+      const form = new FormData();
+      form.append("files", new File([new Uint8Array(textPdf(ISK_2024.map((l) => l.split(" | "))))], "besked.pdf"));
+      if (dry) form.append("dryRun", "1");
+      const res = await app.request("/api/savings/avanza-statements", { method: "POST", body: form });
+      expect(res.status).toBe(200);
+      return (await res.json()) as Record<string, unknown>[];
+    };
+    expect(await send(true)).toMatchObject([{ account: "isk", periodFrom: "2024-01-01", replaces: false }]);
+    expect(listAvanzaStatements(db)).toEqual([]);
+    await send(false);
+    const saved = listAvanzaStatements(db);
+    expect(saved).toHaveLength(1);
+    expect(await send(true)).toMatchObject([{ replaces: true }]);
+    expect(listAvanzaStatements(db)).toEqual(saved);
+  });
+});

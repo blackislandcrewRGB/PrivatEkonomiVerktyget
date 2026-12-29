@@ -1,7 +1,8 @@
 import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { fuelFills, transactions, type FuelFill } from "../db/schema.js";
-import { FuelError } from "./fuel.js";
+import { fuelFills, fuelPrices, transactions, type FuelFill } from "../db/schema.js";
+import { nationalDieselPrice } from "../prices/diesel.js";
+import { FuelError, listPrices, priceOn } from "./fuel.js";
 
 /**
  * Tankningen som den står på kvittot.
@@ -75,9 +76,41 @@ function check(db: Db, input: FillInput): void {
   }
 }
 
+/** Above this no diesel has cost, in öre per litre: what a price is held against when no other is known. */
+const HIGHEST_PRICE = 3_500;
+
+/**
+ * Whether the receipt's price can be believed as the price of the day. Litres
+ * and price in each other's fields add up all the same (the form warns, and
+ * lets it through): the same rule as web/src/views/commute/swap.ts, with the
+ * week's national average where no price is entered.
+ */
+function believable(db: Db, f: FuelFill): boolean {
+  const known = priceOn(listPrices(db), f.date)?.price ?? nationalDieselPrice(db, f.date)?.ore;
+  if (known === undefined) return f.listPriceOre <= HIGHEST_PRICE;
+  const off = (ore: number) => Math.abs(ore - known);
+  return off(f.listPriceOre) <= known * 0.15 || off(f.litresE2) >= off(f.listPriceOre);
+}
+
+/**
+ * The day's diesel price from its receipts, the first one that can be
+ * believed. A price typed in for the day (one without a receipt) stays.
+ */
+function priceFromFills(db: Db, date: string): void {
+  const now = db.select().from(fuelPrices).where(eq(fuelPrices.date, date)).get();
+  if (now && now.fillId === null) return;
+  if (now) db.delete(fuelPrices).where(eq(fuelPrices.id, now.id)).run();
+  const fill = db.select().from(fuelFills).where(eq(fuelFills.date, date)).orderBy(asc(fuelFills.id)).all().find((f) => believable(db, f));
+  if (fill) db.insert(fuelPrices).values({ date, price: fill.listPriceOre, fillId: fill.id }).run();
+}
+
 /**
  * Stores a receipt. One per transaction: entering the same one again updates
  * it rather than making a second fill-up out of one tank of diesel.
+ *
+ * Its pump price becomes the day's diesel price as well (Inställningar ›
+ * Bil), so that isn't typed in twice. A price already entered for the day
+ * stays.
  */
 export function saveFill(db: Db, input: FillInput): FuelFill {
   check(db, input);
@@ -91,15 +124,25 @@ export function saveFill(db: Db, input: FillInput): FuelFill {
     station: input.station?.trim() || null,
     note: input.note?.trim() || null,
   };
-  const existing = values.transactionId == null ? undefined : db.select().from(fuelFills).where(eq(fuelFills.transactionId, values.transactionId)).get();
-  if (existing) {
-    return db.update(fuelFills).set({ ...values, updatedAt: sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` }).where(eq(fuelFills.id, existing.id)).returning().get();
-  }
-  return db.insert(fuelFills).values(values).returning().get();
+  return db.transaction((txn) => {
+    const tx = txn as unknown as Db;
+    const before = values.transactionId === null ? undefined : tx.select().from(fuelFills).where(eq(fuelFills.transactionId, values.transactionId)).get();
+    const fill = before
+      ? tx.update(fuelFills).set({ ...values, updatedAt: sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` }).where(eq(fuelFills.id, before.id)).returning().get()
+      : tx.insert(fuelFills).values(values).returning().get();
+    if (before && before.date !== fill.date) priceFromFills(tx, before.date);
+    priceFromFills(tx, fill.date);
+    return fill;
+  });
 }
 
 export function deleteFill(db: Db, id: number): void {
-  db.delete(fuelFills).where(eq(fuelFills.id, id)).run();
+  db.transaction((txn) => {
+    const tx = txn as unknown as Db;
+    const gone = tx.delete(fuelFills).where(eq(fuelFills.id, id)).returning().get();
+    // Its price went with it; another receipt of the day may have one.
+    if (gone) priceFromFills(tx, gone.date);
+  });
 }
 
 export function listFills(db: Db, range: { from?: string; to?: string } = {}): FuelFill[] {

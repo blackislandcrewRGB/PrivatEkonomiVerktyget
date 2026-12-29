@@ -57,7 +57,7 @@ Animation ska visa **vad som hände** — ett värde ändrades, en rad flyttade 
 
 ## Skal och navigation
 
-- **Sidomeny till vänster** (240 px, kollapsbar till 64 px med bara ikoner): Översikt, Transaktioner (badge: antal att granska), Fasta utgifter, Delad ekonomi, Analys, Importer, Kategorier & regler, Inställningar. Kortkommandon `⌘1`–`⌘8`.
+- **Sidomeny till vänster** (240 px, kollapsbar till 64 px med bara ikoner): Översikt, Fyll i (badge: inaktuellt eller aldrig ifyllt), Transaktioner (badge: antal att granska), Fasta utgifter, Delad ekonomi, Analys, Importer, Kategorier & regler, Inställningar. Kortkommandon `⌘1`–`⌘8`.
 - **Kommandopalett `⌘K`**: sök transaktioner (text, belopp, kontakt), hoppa till vy, åtgärder ("Importera fil", "Uppdatera saldo …", "Ny fast utgift", "Registrera inkomst", "Visa privata"). Bygg på cmdk/Command.
 - **Sidhuvud** per vy: rubrik, eventuell periodväljare (`←` `→` och `T` för nu), och primär åtgärd till höger.
 - **Sidfoten** med databassökväg flyttas till Inställningar.
@@ -203,7 +203,8 @@ Skriv komponenttester (Vitest + Testing Library) för tangentbordsnavigering, ka
 
 **Läget 26/9: hela verktyget följer Design v2.** Vyerna och flikarna, med avsnittet som beskriver var och en:
 
-- **Översikt** (flikar): Översikt, Kassaflöde 90 dagar, Ekonomisk situation, Pension, Att fylla i.
+- **Översikt** (flikar): Översikt, Kassaflöde 90 dagar, Ekonomisk situation, Pension.
+- **Fyll i**.
 - **Transaktioner** (med flikarna Alla / Att granska / Borttagna), **Fasta utgifter**, **Delad ekonomi**, **Importer**, **Kategorier & regler** (Regler / Namnregler / Handlarkategorier), **Pendling & bränsle**, **Lön**, **Prylar** (Galleri / Lista / Kalender), **Inställningar**.
 - **Analys** (ramen och flikarna): Per kategori, Snitt, Mat, Matvaror, Fasta mot rörliga, Topplista, Bränsle, Sparande, Priser, Konsumentverket, Jämför perioder. Fliken Prylar är borttagen (26/9).
 
@@ -253,7 +254,7 @@ Mörkt tema är härlett från Apples mörka systemfärger (godkänt 24/9). Sidb
 
 **Komponenter.**
 - `Card`, `CardHeader`, `InsetBox` (`web/src/components/Card.tsx`): kortet, dess rubrikrad och de grå inre rutorna.
-- `SegmentedControl` med `appearance="v2"`: grått spår, vit vald knapp med lätt skugga. Används för Min del/Hushållet på Översikt; övriga vyer har kvar standardutseendet. Översikts flikrad (Översikt, Kassaflöde 90 dagar, Ekonomisk situation, Pension, Att fylla i) har samma utseende, och de flikarna delar sidhuvudet.
+- `SegmentedControl` med `appearance="v2"`: grått spår, vit vald knapp med lätt skugga. Används för Min del/Hushållet på Översikt; övriga vyer har kvar standardutseendet. Översikts flikrad (Översikt, Kassaflöde 90 dagar, Ekonomisk situation, Pension) har samma utseende, och de flikarna delar sidhuvudet.
 - `Switch` (`web/src/components/Switch.tsx`, Radix Switch): grön när den är på, med etiketten bredvid och klickbar. För val som gäller direkt.
 - `PageHeader` med `appearance="v2"` (Översikt, Transaktioner): rubriken i 28 px fetstil, −0,02em. Registrera-knappen är blå (`accent`) med 10 px hörn. `HeaderTabs` lägger en vys flikar direkt efter rubriken, `HeaderActions` knapparna till höger.
 - `MerchantIcon` med `shape="square"` och storlek 36: logotypen i Transaktioners rader, 10 px hörn. Monogrammen har sina färger som förut.
@@ -263,7 +264,7 @@ Mörkt tema är härlett från Apples mörka systemfärger (godkänt 24/9). Sidb
 **Översikt i Design v2** (klar 24/9), uppifrån:
 1. *Pengar nu* (7/12): stor siffra; bredvid en 10 px segmentstapel (radie 5, 2 px mellanrum, minst 4 px per segment) i Wallet-färgerna med legend; en grå ruta (radie 14) "Så här blir det den 1 oktober" med uträkningen som vita rutor (radie 10) och + − = mellan, resultatet i `accent-soft` – termerna kommer från servern, en ruta visar sina delar vid hovring/tryck, på telefon en kolumn med tecknen till vänster; hörnpillen "Räkningar till <lönedag>" fäller ut kontoraderna under kortets innehåll (inte en popover: listan är lång och klickbar per konto, och en popover skulle klippas på en telefon); fotraden med lönen och Kassaflöde →.
 2. *September så här långt* (5/12): tre ringar (Köp `accent`, Livsmedel `positive`, Restaurang & hämtmat `caution`), full ring = snittet så här långt, överskottet som ett rött varv (högst ett); legenden bredvid eller under beroende på kortets bredd (containerfråga, 26 rem); veckostaplar för livsmedel och pluppar 15 per rad.
-3. *Att göra*: en rad med grön bock när inget finns, annars listan i kortet.
+3. *Att göra*: en rad med grön bock när inget finns, annars listan i kortet. Under en tunn linje *Att fylla i* (13 px 600) med *Allt på Fyll i ›* till höger, och sist *Bra att veta N* med en chevron, hopfällt.
 4. *Kommande 14 dagar* (7/12): kalenderlista, i dag som blå bricka, tomma dagar ihopslagna; *Saldon* (5/12): Wallet-kort, fakturaraden på ett mörkare band så att vit text går att läsa på guldet.
 5. *Ekonomisk situation* (12/12): segmenterad stapel (22 px, 2 px mellanrum) med legend.
 6. *Den här månaden* (7/12): treemap där den största tar hela höjden till vänster (`treemap.ts`); *API-kostnader* (5/12): donut, tabell och en stapel per månad. Utan API-kostnader tar månaden hela raden.
@@ -359,7 +360,7 @@ Klar 25/9. Beräkningarna är oförändrade: pengar totalt, nettoförmögenheten
      - `accent` för sparade månader;
      - ljusare för framräknade;
      - `segment` som platshållare där inget finns.
-   - Under staplarna står tabellen över månaderna. Utan sparade månader står i stället varför, i en grå ruta med länken *Lägg in månadsvärden* till fliken Att fylla i.
+   - Under staplarna står tabellen över månaderna. Utan sparade månader står i stället varför, i en grå ruta med länken *Lägg in månadsvärden* till Fyll i.
    - Hålls för hand (`ManualCard.tsx`) har CSN och bilen med belopp och en rund pennknapp (`card-inset`, ikonen i `accent`) som öppnar samma redigering som förut. Sidans fotnot om vad som räknas står längst ned i kortet.
 
 ### Design v2: Pension
@@ -405,15 +406,19 @@ Klar 25/9. Det här är bara presentation: avsättningen per månad, placerbart 
      - *Ta bort*.
    - En fotnot förklarar stapeln. På en telefon blir varje år ett litet kort.
 
-### Design v2: Att fylla i
+### Design v2: Fyll i
 
-Klar 25/9. Uppgifterna, grupperna, statusreglerna och vart *Fyll i* leder är oförändrade. Nytt är statusfiltret och att grupperna kan fällas ihop. Koden ligger i `web/src/views/overview/manual/`, och korten står med 20 px mellanrum.
+Var till 29/12 fliken *Att fylla i* på Översikt; nu en egen vy, `/fyll-i`, tvåa i sidomenyn (ikonen `ClipboardCheck`, orange siffra för det som är inaktuellt eller aldrig ifyllt). På telefon ligger den under *Mer*, som får en orange prick. Koden ligger i `web/src/views/fillin/` och `web/src/views/files/`.
 
+0. **Släppytan** (`FileInbox.tsx`, samma som på Importer) överst, med raden om en annan banks CSV under.
+   - Varje sort får sitt eget vita kort under ytan: rubrik, det som lästes, en blå *Spara …* och *Avbryt*. När det är sparat blir kortet en rad med grön bock och en länk dit det syns.
+   - En fil som inte känns igen: orange vänsterkant, filnamnet, och vad man gör då.
+   - Hålls en fil över fönstret utanför släppytan visas en blå pill längst ned: "Släpp filen så ser verktyget vad det är".
 1. **Överst** (`StatusFilter.tsx`, `status.ts`)
    - Förklaringen står till vänster i sekundär färg. Är allt aktuellt står "Allt är aktuellt." efter den.
    - Till höger finns statusfiltret som segmented control: *Alla · N*, *Snart dags · N*, *Inaktuell · N* (räknar också Aldrig ifylld), *Aktuell · N* och *Vid behov · N*.
      - Varje val har en färgprick: `positive`, `caution`, `alarm` eller `neutral-bar`.
-     - Ett val visar bara matchande rader och döljer grupper som blir tomma. Valet sparas som `?status=soon|late|ok|info` bredvid `flik=`.
+     - Ett val visar bara matchande rader och döljer grupper som blir tomma. Valet sparas som `?status=soon|late|ok|info`.
      - På en telefon blir filtret en rad chips som skrollar i sidled.
 2. **Behöver fyllas i** (`NeedsCard.tsx`, `Row.tsx`)
    - Ett vitt kort med 4 px vänsterkant i `caution`, eller `alarm` när något är inaktuellt eller aldrig ifyllt.
@@ -422,9 +427,9 @@ Klar 25/9. Uppgifterna, grupperna, statusreglerna och vart *Fyll i* leder är of
      - uppgiften (14 px) med "Från: källa · not" i 11 px tertiär färg;
      - typ och hur ofta;
      - senast: statusprick, datum i fetstil och under det ålder och ifyllt-datum;
-     - en blå knapp *Fyll i* (90 px).
+     - en blå knapp *Fyll i*, eller *Välj fil* när det är en fil (90 px); under den *eller för hand* i 11 px när filen också kan skrivas in.
    - Kortet döljs helt när inget behöver fyllas i.
-3. **Grupperna** (`GroupCard.tsx`) är ett hopfällbart kort per grupp (Radix Collapsible), i samma ordning som förut.
+3. **Grupperna** (`GroupCard.tsx`) är ett hopfällbart kort per grupp (Radix Collapsible), efter när det görs: *Varje månad*, *När du tankat*, *En gång om året*, *Vid behov*.
    - Rubrikraden har:
      - gruppnamnet (15 px, 600);
      - en pill: "4 av 4 aktuella" (`positive-soft`), "2 aktuella · 1 vid behov" (grå), eller orange/röd när något är snart dags eller inaktuellt;
@@ -432,7 +437,7 @@ Klar 25/9. Uppgifterna, grupperna, statusreglerna och vart *Fyll i* leder är of
      - en chevron.
    - Förvalt är gruppen hopfälld när alla rader är aktuella eller vid behov, och annars utfälld. Ett val gjort för hand sparas per grupp i localStorage (`manual.group.<namn>`).
    - Med ett filter valt är alla grupper med träffar utfällda, och ett val gjort då sparas inte.
-   - Raderna har samma kolumner som i punkt 2. Statusordet är ersatt av pricken, med ordet som aria-label och title, och *Fyll i ›* är en textlänk.
+   - Raderna har samma kolumner som i punkt 2. Statusordet är ersatt av pricken, med ordet som aria-label och title, och *Fyll i ›* eller *Välj fil ›* är en textlänk.
 4. **Fotnoten** förklarar hopfällningen och prickarnas färger.
 5. **På en telefon** blir varje rad ett litet kort: uppgiften överst, typen, senast med pricken och *Fyll i* som knapp längst ned. Gruppens "äldst" hamnar på en egen rad.
 
@@ -507,7 +512,7 @@ Klar 25/9. Avstämningslogiken, uträkningen, listorna, knapparna (Stäm av, Fö
 Klar 25/9. Importlogiken, dubblettskyddet, förhandsgranskningen, Ångra och kontokortens data är oförändrade. Nytt är historikens gruppering, filter och sidor, och texten om nästa banksynk. Koden ligger i `web/src/views/imports/`: `Header.tsx` och `nextSync.ts`, `DropZone.tsx`, `AccountCards.tsx` och `coverage.ts`, `history/History.tsx` och `history/group.ts`.
 
 1. **Sidhuvudet:** rubriken i 28 px fetstil. Till höger i tertiär färg "Banksynk kl 06, 12 och 18 · nästa i dag 18:00" (eller *i morgon 06:00* efter sista körningen), räknat i svensk tid från timmarna i `GET /api/enable-banking/status` (`syncHours`, samma lista som cron-schemat). Går ett samtycke ut inom 30 dagar står i stället "Bankkopplingen går ut 16 oktober · förnya" i `caution-text`, där *förnya* leder till Inställningar › Bankkopplingar. Utan bankkoppling står inget.
-2. **Släppytan** (`DropZone.tsx`): ett vitt kort med 2 px streckad kant (`neutral-bar`), en 48 px blå ikonbricka (`accent-soft`/`accent`), "Släpp filer här eller klicka", filtyperna på en rad med · mellan i sekundär färg, och en blå *Välj filer* till höger (samma filväljare som ett klick på ytan och ⌘K › *Importera fil*). När filer dras över blir kanten `accent` och bakgrunden `accent-soft`. Förhandsgranskningen och resultatet står i v2-kort med v2-färgerna, i övrigt som förut.
+2. **Släppytan** (`DropZone.tsx`): ett vitt kort med 2 px streckad kant (`neutral-bar`), en 48 px blå ikonbricka (`accent-soft`/`accent`), "Släpp filer här eller klicka", vad den tar emot i vardagliga ord i sekundär färg (lönespecar och arbetsschemat bara när modulen är på), och en blå *Välj filer* till höger (samma filväljare som ett klick på ytan och ⌘K › *Importera fil*). När filer dras över blir kanten `accent` och bakgrunden `accent-soft`. Ytan och förhandsvisningarna är desamma som på Fyll i och står direkt under släppytan, före kontokorten. Förhandsgranskningen och resultatet står i v2-kort med v2-färgerna, i övrigt som förut.
 3. **Kontokorten** (`AccountCards.tsx`, radie 14): namnet i 13 px 600, en statusprick uppe till höger, "t.o.m. <datum>" i 20 px 600, och under det glappet i färg ("inget glapp" grönt, annars grått, orange eller rött som pricken) och till höger hur kontot får data ("Enable Banking", "faktura-PDF, manuellt", "CSV, manuellt", "XLSX/faktura-PDF, manuellt").
    - **Pricken efter dagar** (bankkonton och allt som synkas): grön vid högst 1 dags glapp, orange 2–7 dagar, röd efter det.
    - **Pricken efter faktura** (kreditkort som importeras för hand, i dag Mastercard): grön tills nästa faktura väntas (där den senaste fakturan säger att nästa slutar, annars en månad efter dess period), orange de 7 dagarna efter, sedan röd. Kortets title säger när nästa faktura väntas.
@@ -556,7 +561,7 @@ Klar 25/9. Alla beräkningar (kvar att tanka, beräknat och tankat per månad, k
 3. **Reseavdrag** (5/12, lika högt som heron): året som liten segmenterad kontroll; en grön ruta (`positive-soft`) med "Avdragsgillt hittills" i 34 px och skatteeffekten vid marginalskatten; en tröskelstapel på 8 px där hela bredden är det uträknade beloppet ("172 pass × 4 mil × 25 kr/mil = 17 200 kr", "tröskel 15 000 kr"), grå upp till tröskeln, grön efter och en svart markör vid tröskeln, med förklaringen under. Under tröskeln är stapeln grå och texten "X kr kvar till tröskeln · avdrag först efter N pass, M kvar" orange. Villkoren med grön bock. Med flera objekt: "(100 × 4 + 72 × 3,15) mil × 25 kr/mil", varje objekts väg i villkoren och passen per objekt i underlaget. Längst ned *Underlag per månad ›*, som fäller ut passlistan (månad, pass, datum, totalt) i kortet, och *↓ CSV* och *✎ Ändra* som länkar.
 4. **Pass per månad:** rubrik med legenden beräknat (`accent-bar`) / tankat (`positive`); ett stapeldiagram på 90 px med två staplar per månad över samma 13 månader som tabellen (ett år bakåt till i dag, äldst först), den aktuella månadens etikett i blått och beloppen vid hover. Tabellen: pass som en grå pill med värdet och en kalenderikon (samma redigering och kalender), den aktuella månaden med "nu"-pill och `row-current`, osäker l/100 km i orange i stället för "?", "+ resa" i tertiär. De kommande månaderna, där pass fylls i i förväg, fälls ut under "nu" (*Kommande månader (3) ›*). Fotnoten nämner kalenderikonen.
    - **Kalendern med flera arbetsobjekt** (`DayPicker.tsx`): en dag har objektets färg som ton (24 %) med ram i full färg och texten i `ink`, så den går att läsa i båda temana. Ett klick öppnar dagen i en grå ruta under: objekten som piller med prick, *Ledig* och fältet *Passtid*. Under står antalet pass per objekt och summan, "7 × 8:00 + 7 × 7:40 = 109:40 timmar". Med ett objekt markerar ett klick dagen i blått som förut.
-   - ***Läs in schema*** (grå knapp uppe till höger, `ScheduleImport.tsx`): en grå ruta under rubriken med månaden, antalet pass och timmarna; en rad per nummer i schemat med objektets prick, en lista att välja objekt i, och namn och sträcka för ett nytt; dagarna som markeras, och i orange de som avmarkeras, de som får ett annat objekt eller en annan passtid ("16/3 (10:00 → 7:40)") och ett objekt vars nummer byts; blå *Spara schemat* och *Avbryt*.
+   - ***Läs in schema*** (grå knapp uppe till höger, `ScheduleImport.tsx`): en grå ruta under rubriken med månaden, antalet pass och timmarna; en rad per nummer i schemat med objektets prick, en lista att välja objekt i, och namn och sträcka för ett nytt; dagarna som markeras, och i orange de som avmarkeras, de som får ett annat objekt eller en annan passtid ("16/3 (10:00 → 7:40)") och ett objekt vars nummer byts; kryssrutan *Räkna timmarna i Lön från passen* med en förklaring i 11 px; blå *Spara schemat* och *Avbryt*.
 5. **Tankningar med kvitto** (7/12): rubrik med förklaring; tankningar utan kvitto som orange chips (`caution-soft`/`caution-text`) överst med *lägg till*, som öppnar kvittoformuläret (ser liter och literpris omkastade ut visas en orange rad, `caution-soft`/`caution-text`, under uträkningen med *Byt plats*); kvittorader med datum, mack, liter, literpris i fetstil, rabatten i grönt och en papperskorg; de 8 senaste och *Visa alla N ›*.
 6. **Mätarställning** (5/12): förklaringen (med förslaget på övrig körning och *Använd*), avläsningarna som rader med papperskorg, och datum, km och en blå *Lägg till* i en grå ruta.
 7. **Bredder:** under 56 rem vybredd staplas korten i en kolumn. Staplarna skrollar i sidled på smal skärm. Under 560 px kortbredd visar tabellen inte Km och Pris; ett tryck på månaden ("sep 25") fäller ut dem, och resorna.

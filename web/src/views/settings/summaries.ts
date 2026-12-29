@@ -173,7 +173,7 @@ export function contactsSummary(contacts: Contact[]): Summary {
 
 /** Deklaration: which income years are there, and when the latest was sent. */
 export function taxReturnsSummary(list: TaxReturn[]): Summary {
-  const hint = "läs in Skatteverkets kvittens i Importer, eller mata in raderna här · används i Lön, Pension, Pendling och Kassaflöde";
+  const hint = "läs in Skatteverkets kvittens på Fyll i, eller mata in raderna här · används i Lön, Pension, Pendling och Kassaflöde";
   if (list.length === 0) return { summary: "Inga deklarationer inlästa", hint };
   const years = list.map((r) => r.incomeYear).sort((a, b) => a - b);
   const latest = list.reduce((a, b) => (b.incomeYear > a.incomeYear ? b : a));

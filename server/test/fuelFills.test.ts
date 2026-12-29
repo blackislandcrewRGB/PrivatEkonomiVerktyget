@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { accounts, fuelFills, transactions } from "../src/db/schema.js";
 import { getCategoryPathMap } from "../src/db/seed.js";
 import { deleteFill, discountPerLitre, fillsByTransaction, fillsMissing, listFills, litresOf, paidPerLitre, saveFill } from "../src/fuel/fills.js";
-import { addPrice, calibration, FuelError, getFuelSettings, monthActuals, setShifts } from "../src/fuel/fuel.js";
+import { addPrice, calibration, FuelError, getFuelSettings, listPrices, monthActuals, setShifts } from "../src/fuel/fuel.js";
 import { freshDb } from "./helpers.js";
 
 /**
@@ -39,6 +39,77 @@ function fuelTx(db: Db, date: string, ore: number): number {
 }
 
 describe("kvittot", () => {
+  it("brings the day's diesel price with it, and takes it back when the receipt goes", () => {
+    const db = freshDb({ seeded: true });
+    const at = (date: string) => listPrices(db).find((p) => p.date === date)?.price;
+    const fill = saveFill(db, RECEIPT);
+    // The pump price, before the discount.
+    expect(at("2026-09-10")).toBe(1_849);
+    deleteFill(db, fill.id);
+    expect(listPrices(db)).toEqual([]);
+    // A price typed in for the day stays, also when the receipt is taken away.
+    addPrice(db, "2026-09-10", 1_839);
+    deleteFill(db, saveFill(db, RECEIPT).id);
+    expect(at("2026-09-10")).toBe(1_839);
+  });
+
+  it("leaves a price typed in alone also when it is the receipt's own", () => {
+    const db = freshDb({ seeded: true });
+    const transactionId = fuelTx(db, "2026-09-10", RECEIPT.amountOre);
+    addPrice(db, "2026-09-10", 1_849);
+    const fill = saveFill(db, { ...RECEIPT, transactionId });
+    saveFill(db, { ...RECEIPT, transactionId, date: "2026-09-09" });
+    expect(listPrices(db).map((p) => p.date)).toEqual(["2026-09-09", "2026-09-10"]);
+    deleteFill(db, fill.id);
+    expect(listPrices(db).map((p) => p.date)).toEqual(["2026-09-10"]);
+    // Typed in over a receipt's price: from then on it is one's own.
+    const again = saveFill(db, { ...RECEIPT, date: "2026-09-12" });
+    addPrice(db, "2026-09-12", 1_849);
+    deleteFill(db, again.id);
+    expect(listPrices(db).map((p) => p.date)).toEqual(["2026-09-10", "2026-09-12"]);
+  });
+
+  it("with two receipts in a day the price stays until both are gone", () => {
+    const db = freshDb({ seeded: true });
+    const first = saveFill(db, RECEIPT);
+    // 10,00 l at 18,99.
+    const second = saveFill(db, { date: RECEIPT.date, litresE2: 1_000, listPriceOre: 1_899, amountOre: 18_990 });
+    expect(listPrices(db).map((p) => p.price)).toEqual([1_849]);
+    deleteFill(db, first.id);
+    expect(listPrices(db).map((p) => p.price)).toEqual([1_899]);
+    deleteFill(db, second.id);
+    expect(listPrices(db)).toEqual([]);
+  });
+
+  it("goes with the bank's row, price and all", () => {
+    const db = freshDb({ seeded: true });
+    const transactionId = fuelTx(db, "2026-09-10", RECEIPT.amountOre);
+    saveFill(db, { ...RECEIPT, transactionId });
+    db.delete(transactions).where(eq(transactions.id, transactionId)).run();
+    expect(listPrices(db)).toEqual([]);
+  });
+
+  it("swapped before any price is known brings none, and doesn't keep the right ones out", () => {
+    const db = freshDb({ seeded: true });
+    saveFill(db, { ...RECEIPT, litresE2: 1_849, listPriceOre: 5_820 });
+    expect(listPrices(db)).toEqual([]);
+    saveFill(db, { date: "2026-09-20", litresE2: 5_000, listPriceOre: 1_859, amountOre: 92_950 });
+    expect(listPrices(db).map((p) => p.price)).toEqual([1_859]);
+  });
+
+  it("follows a receipt that is corrected, and leaves out one with litres and price swapped", () => {
+    const db = freshDb({ seeded: true });
+    addPrice(db, "2026-09-01", 1_900);
+    const transactionId = fuelTx(db, "2026-09-10", RECEIPT.amountOre);
+    // 18,49 l at 58,20 kr adds up as well.
+    saveFill(db, { ...RECEIPT, transactionId, litresE2: 1_849, listPriceOre: 5_820 });
+    expect(listPrices(db).map((p) => p.price)).toEqual([1_900]);
+    saveFill(db, { ...RECEIPT, transactionId });
+    expect(listPrices(db).map((p) => p.price)).toEqual([1_900, 1_849]);
+    saveFill(db, { ...RECEIPT, transactionId, date: "2026-09-09" });
+    expect(listPrices(db).map((p) => p.date)).toEqual(["2026-09-01", "2026-09-09"]);
+  });
+
   it("keeps what it says, and works the paid price out from it", () => {
     const db = freshDb({ seeded: true });
     const fill = saveFill(db, RECEIPT);

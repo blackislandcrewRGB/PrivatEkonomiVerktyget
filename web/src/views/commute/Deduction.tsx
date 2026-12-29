@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, Check, ChevronRight, Pencil } from "lucide-react";
 import { getJson, parseKr, sendJson, type CommuteDeduction } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -9,6 +9,8 @@ import { SegmentedControl } from "../../components/SegmentedControl";
 import { downloadCsv } from "../../csv";
 import { thresholdBar } from "./threshold";
 import { dm, kr } from "../overview/format";
+import { useFormIntent } from "../../shell/intents";
+import { scrollToAnchor } from "../../shell/routes";
 
 const input = "h-8 rounded-[9px] border border-neutral-bar/70 bg-card px-2 text-sm text-ink outline-none focus:border-accent";
 const mil = (v: number) => v.toLocaleString("sv-SE", { maximumFractionDigits: 1 });
@@ -40,6 +42,12 @@ export function Deduction({ version }: { /** Read again when this changes: the s
   useEffect(() => {
     load();
   }, [load, version]);
+  // Set below, once there are figures to edit.
+  const startEdit = useRef(() => {});
+  useFormIntent("deduction", !!data?.years.length, () => {
+    startEdit.current();
+    scrollToAnchor("deduction-title");
+  });
   if (!data?.years.length) return null;
   const y = data.years.find((x) => x.year === year) ?? data.years[0];
   const s = data.settings;
@@ -53,6 +61,7 @@ export function Deduction({ version }: { /** Read again when this changes: the s
     });
     setEditing(true);
   };
+  startEdit.current = edit;
   const save = async () => {
     const rate = fromKr(draft.rate);
     const tax = Number(draft.tax.replace(",", "."));

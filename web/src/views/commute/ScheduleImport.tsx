@@ -24,6 +24,10 @@ interface Choice {
  */
 export function ScheduleImport({ file, preview, sites, onDone, onCancel }: { file: File; preview: SchedulePreview; sites: WorkSite[]; onDone: () => void; onCancel: () => void }) {
   const [choices, setChoices] = useState<Record<string, Choice>>(() => Object.fromEntries(preview.codes.map((c) => [c.code, { site: c.suggested ?? "new", name: c.code, distance: "" }])));
+  // Lön: the months whose hours don't follow the shifts yet, and those with hours typed in, which are only replaced when asked to.
+  const months = preview.months.filter((m) => m.salary && m.salary.mode !== "shifts");
+  const typed = months.filter((m) => m.salary!.mode === "manual" && m.salary!.hours > 0);
+  const [follow, setFollow] = useState(typed.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (code: string, patch: Partial<Choice>) => setChoices((all) => ({ ...all, [code]: { ...all[code], ...patch } }));
@@ -51,7 +55,7 @@ export function ScheduleImport({ file, preview, sites, onDone, onCancel }: { fil
     setBusy(true);
     setError(null);
     try {
-      await uploadSchedule(file, where);
+      await uploadSchedule(file, where, follow ? months.map((m) => m.month) : []);
       notify({ text: `Schemat för ${preview.months.map((m) => monthName(m.month)).join(" och ")} är sparat.` });
       onDone();
     } catch (e) {
@@ -139,6 +143,20 @@ export function ScheduleImport({ file, preview, sites, onDone, onCancel }: { fil
           {m.sick.length > 0 && <p>Sjuk hela passet, lämnas omarkerat: {list(m.sick)}</p>}
         </div>
       ))}
+
+      {months.length > 0 && (
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-0.5" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+          <span>
+            Räkna timmarna i Lön från passen
+            <span className="block text-[11px] text-ink-2">
+              {typed.length > 0
+                ? `Du har skrivit in ${typed.map((m) => `${m.salary!.hours.toLocaleString("sv-SE")} tim för ${monthName(m.month)}`).join(" och ")}. Kryssar du i byts de mot passens.`
+                : "Då behöver du inte skriva in månadens timmar där. Semester och OB fyller du i som vanligt."}
+            </span>
+          </span>
+        </label>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className={BUTTON.blue} disabled={busy} onClick={save}>

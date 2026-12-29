@@ -65,6 +65,11 @@ const decode = (s: string) =>
     .replace(/&([a-zA-Z]+);/g, (m, n) => ENTITIES[n] ?? m);
 const text = (html: string) => decode(html.replace(/<[^>]+>/g, " ")).replace(/[\s ]+/g, " ").trim();
 
+/** The two boxes every payslip has. */
+const isPayslip = (all: string[][]) => all.some((r) => r[0] === "Löne-art") && all.some((r) => r[0]?.startsWith("Lönen insatt"));
+export const looksLikePayslipHtml = (html: string) => isPayslip(rows(html));
+export const looksLikePayslipPdf = (lines: PdfLine[]) => isPayslip(rowsFromPdf(lines));
+
 /** The table rows as cell texts, empty rows left out. */
 export function rows(html: string): string[][] {
   const clean = html.replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<script[\s\S]*?<\/script>/gi, "");

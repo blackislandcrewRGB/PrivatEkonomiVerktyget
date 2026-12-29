@@ -4,6 +4,8 @@ import { getJson, sendJson, type FuelFill, type FuelFillMissing, type FuelPrice 
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/Card";
 import { cn } from "../../lib/cn";
+import { useFormIntent } from "../../shell/intents";
+import { scrollToAnchor } from "../../shell/routes";
 import { looksSwapped, priceNear } from "./swap";
 
 /**
@@ -50,6 +52,11 @@ export function Receipts({ prices, onChanged, onError }: { prices: FuelPrice[]; 
     // Loaded once with the view; every change reloads it below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // From Fyll i: the latest fill-up without a receipt.
+  useFormIntent("receipt", data !== null, () => {
+    setOpen(data!.missing[0]?.id ?? null);
+    scrollToAnchor("receipts-title");
+  });
   if (!data) return null;
 
   const saved = async () => {
@@ -170,7 +177,7 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
   const fits = off !== null && Math.abs(off) <= 2;
   const paid = numbers ? Math.round((purchase.amountOre * 100) / litresE2) : null;
   const known = priceNear(prices, date);
-  const swapped = numbers && known !== null && looksSwapped(litresE2, listPriceOre, known.price);
+  const swapped = numbers && looksSwapped(litresE2, listPriceOre, known?.price ?? null);
 
   const swap = () => {
     setLitre(price);
@@ -246,7 +253,8 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
       {swapped && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[9px] bg-caution-soft px-2.5 py-1.5 text-[12px] text-caution-text">
           <span className="min-w-0 flex-1 basis-56">
-            Liter och literpris ser omkastade ut: {perLitre(listPriceOre)} är långt från {perLitre(known.price)}, priset du lade in för {dm(known.date)}.
+            Liter och literpris ser omkastade ut: {perLitre(listPriceOre)} är {known ? `långt från ${perLitre(known.price)}, priset för ${dm(known.date)}` : "mer än diesel brukar kosta"}. Sparas det så
+            används priset inte som dieselpris.
           </span>
           <button type="button" onClick={swap} className="font-semibold hover:underline">
             Byt plats

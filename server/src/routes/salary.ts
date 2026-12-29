@@ -1,15 +1,15 @@
 import { Hono } from "hono";
 import { annualIncome } from "../salary/annualIncome.js";
 import type { Db } from "../db/client.js";
+import { dryRun } from "../db/dryRun.js";
 import { todayLocal } from "../overview/dates.js";
 import {
   backtest,
-  deriveConstants,
   obRatesFor,
   vacationPayout,
   getSalarySettings,
-  importPayslip,
-  importPayslipPdf,
+  readPayslip,
+  storePayslips,
   listConstants,
   listMonths,
   listPayslips,
@@ -90,19 +90,16 @@ export function salaryRoutes(db: Db) {
 
   app.get("/payslips", (c) => c.json(listPayslips(db).map(({ sha256: _, ...p }) => p)));
 
-  /** One or more payslips (.htm or .pdf); the constants follow. */
+  /** One or more payslips (.htm or .pdf); the constants follow. dryRun '1': what they say and would change, nothing saved. */
   app.post("/payslips", async (c) => {
     const body = await c.req.parseBody({ all: true });
     const files = [body.files, body.file].flat().filter((f): f is File => f instanceof File);
     if (files.length === 0) return c.json({ error: "Inga filer skickades." }, 400);
     if (files.some((f) => f.size > MAX_BYTES)) return c.json({ error: "En fil är för stor." }, 413);
-    const results = [];
-    for (const f of files) {
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const pdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
-      results.push(pdf ? await importPayslipPdf(db, f.name, bytes) : importPayslip(db, f.name, new TextDecoder().decode(bytes)));
-    }
-    const changed = deriveConstants(db);
+    const read: Awaited<ReturnType<typeof readPayslip>>[] = [];
+    for (const f of files) read.push(await readPayslip(f.name, new Uint8Array(await f.arrayBuffer())));
+    if (body.dryRun === "1") return c.json(dryRun(db, (tx) => storePayslips(tx, read)));
+    const { results, changed } = storePayslips(db, read);
     // New values from a payslip: a to-do on the overview until looked at.
     notePendingChanges(db, changed);
     return c.json({ results, changed });

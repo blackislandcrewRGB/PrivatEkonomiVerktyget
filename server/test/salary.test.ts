@@ -259,7 +259,7 @@ describe("Löneprognos", () => {
     const form = new FormData();
     form.append("files", new File([JULY], "Lonespec_2607.htm"));
     const up = await (await app.request("/api/salary/payslips", { method: "POST", body: form })).json();
-    expect(up.results).toEqual([{ filename: "Lonespec_2607.htm", status: "new", payDate: "2026-07-24", unknownCodes: [] }]);
+    expect(up.results).toEqual([{ filename: "Lonespec_2607.htm", status: "new", payDate: "2026-07-24", unknownCodes: [], slip: { workMonth: "2026-06", gross: 2_789_995, net: 2_288_295, hoursWorked: 157.5 } }]);
     const o = await (await app.request("/api/salary")).json();
     expect(o.constants).toHaveLength(1);
     expect(o.backtest[0].diff).toBe(0);

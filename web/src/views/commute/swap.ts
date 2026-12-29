@@ -12,6 +12,9 @@ import type { FuelPrice } from "../../api";
 /** How far from the known price a typed one may be before it is worth asking about. */
 const TOLERANCE = 0.15;
 
+/** Above this no diesel has cost, in öre per litre: the measure when no price is entered. */
+const HIGHEST_PRICE = 3_500;
+
 /** The price that applied on a day: the latest entered on or before it, else the first one after. */
 export function priceNear(prices: FuelPrice[], date: string): FuelPrice | null {
   const byDate = [...prices].sort((a, b) => a.date.localeCompare(b.date));
@@ -21,8 +24,10 @@ export function priceNear(prices: FuelPrice[], date: string): FuelPrice | null {
 /**
  * True when the typed price is far from the known one and the litre figure
  * would be the closer price. Both are hundredths, so they compare as they are.
+ * The server leaves such a price out of the diesel prices (server/src/fuel/fills.ts).
  */
-export function looksSwapped(litresE2: number, listPriceOre: number, knownOre: number): boolean {
+export function looksSwapped(litresE2: number, listPriceOre: number, knownOre: number | null): boolean {
+  if (knownOre === null) return listPriceOre > HIGHEST_PRICE && litresE2 <= HIGHEST_PRICE;
   const off = (ore: number) => Math.abs(ore - knownOre);
   return off(listPriceOre) > knownOre * TOLERANCE && off(litresE2) < off(listPriceOre);
 }

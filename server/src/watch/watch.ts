@@ -818,7 +818,7 @@ function taxReturnFindings(db: Db, today: string): Finding[] {
     {
       key: `tax_return_missing:${due.incomeYear}`,
       kind: "tax_return_missing",
-      text: `Deklarationen för ${due.incomeYear} saknas: ingen kvittens är inläst. Hämta den på Skatteverkets Mina sidor och dra den till Importer.`,
+      text: `Deklarationen för ${due.incomeYear} saknas: ingen kvittens är inläst. Hämta den på Skatteverkets Mina sidor och släpp den på Fyll i.`,
       date: today,
     },
   ];

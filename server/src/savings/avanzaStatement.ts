@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { avanzaMovements, avanzaStatements, AVANZA_ACCOUNTS } from "../db/schema.js";
-import { extractPdfLines } from "../import/pdfText.js";
+import { extractPdfLines, type PdfLine } from "../import/pdfText.js";
 
 /**
  * Avanza's kontobesked (PDF), for the ISK and the credit account linked to
@@ -44,13 +44,17 @@ const KINDS: Record<string, AvanzaAccount> = { Investeringssparkonto: "isk", Kre
 /** A security bought or sold, a dividend or its tax: the name isn't kept. */
 export const SECURITY = "VÄRDEPAPPER";
 
+const HEAD = /^Kontobesked \| Avanza Bank \| (\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})$/;
+const textOf = (lines: PdfLine[]) => lines.map((l) => l.items.map((i) => i.text).join(" | "));
+export const looksLikeAvanzaStatement = (lines: PdfLine[]) => textOf(lines).some((l) => HEAD.test(l.trim()));
+
 /**
  * The statement from its lines (a line's cells joined by ' | ', as the PDF
  * lays them out). Throws when it isn't one, or when the balances don't add up
  * – a movement missed would otherwise count silently as return.
  */
 export function parseStatementLines(lines: string[]): ParsedStatement {
-  const head = lines.map((l) => /^Kontobesked \| Avanza Bank \| (\d{4}-\d{2}-\d{2}) - (\d{4}-\d{2}-\d{2})$/.exec(l.trim())).find(Boolean);
+  const head = lines.map((l) => HEAD.exec(l.trim())).find(Boolean);
   if (!head) throw new AvanzaStatementError("Det här ser inte ut som ett kontobesked från Avanza.");
   const kind = lines.map((l) => /\| (Investeringssparkonto|Kreditkonto)(?: \||$)/.exec(l)).find(Boolean);
   if (!kind) throw new AvanzaStatementError("Kontotypen känns inte igen: bara investeringssparkonto (ISK) och kreditkonto läses in.");
@@ -93,7 +97,7 @@ export async function readAvanzaStatement(bytes: Uint8Array): Promise<ParsedStat
   const lines = await extractPdfLines(bytes).catch(() => {
     throw new AvanzaStatementError("Filen gick inte att läsa som PDF.");
   });
-  return parseStatementLines(lines.map((l) => l.items.map((i) => i.text).join(" | ")));
+  return parseStatementLines(textOf(lines));
 }
 
 export interface StatementSummary {

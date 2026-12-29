@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Banknote,
   ChartColumn,
+  ClipboardCheck,
   CalendarClock,
   Fuel,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import {
 
 export type ViewId =
   | "overview"
+  | "fillin"
   | "transactions"
   | "recurring"
   | "commute"
@@ -40,6 +42,7 @@ export interface ViewDef {
 /** The sidebar, in order; ⌘1–⌘9 and ⌘0 follow this order (see viewKey). */
 export const VIEWS: ViewDef[] = [
   { id: "overview", label: "Översikt", path: "/", icon: LayoutDashboard },
+  { id: "fillin", label: "Fyll i", path: "/fyll-i", icon: ClipboardCheck },
   { id: "transactions", label: "Transaktioner", path: "/transaktioner", icon: ArrowLeftRight },
   { id: "recurring", label: "Fasta utgifter", path: "/fasta-utgifter", icon: CalendarClock },
   { id: "shared", label: "Delad ekonomi", path: "/delad-ekonomi", icon: Users },
@@ -60,8 +63,14 @@ export function useViews(): ViewDef[] {
   return useMemo(() => VIEWS.filter((v) => !v.module || modules[v.module]), [modules]);
 }
 
-/** The number key for the view at an index: 1–9, then 0 for the tenth. */
-export const viewKey = (i: number) => (i < 9 ? String(i + 1) : i === 9 ? "0" : null);
+/**
+ * A view's number key: 1–9 in the menu's order, then 0 for the tenth. Fyll i
+ * has none, so the others kept the keys they had before it came.
+ */
+export function viewKey(views: ViewDef[], id: ViewId): string | null {
+  const i = views.filter((v) => v.id !== "fillin").findIndex((v) => v.id === id);
+  return i < 0 || i > 9 ? null : String((i + 1) % 10);
+}
 
 function viewFromPath(pathname: string): ViewId {
   const clean = pathname.replace(/\/+$/, "") || "/";
@@ -120,15 +129,49 @@ export function navigate(view: ViewId, opts: { replace?: boolean; sub?: string; 
   emit();
 }
 
-/** Scrolls to a card by its id once the view has rendered it: it may appear only when its data is in. */
+/** How long a card is kept in place while the ones above it load and push it down. */
+const SETTLE_MS = 2_000;
+
+/** Scrolls to a card by its id once the view has rendered it: it may appear only when its data is in. A field is also put in focus. */
 export function scrollToAnchor(id: string) {
   let tries = 0;
   const find = () => {
     const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
-    else if (++tries < 30) setTimeout(find, 100);
+    if (!el) {
+      if (++tries < 30) setTimeout(find, 100);
+      return;
+    }
+    const field = el instanceof HTMLInputElement;
+    const show = () => el.scrollIntoView({ block: field ? "center" : "start", behavior: "smooth" });
+    show();
+    if (field) el.focus({ preventScroll: true });
+    settle(show, () => {
+      // The browser drops a smooth scroll now and then while the view is busy loading.
+      const { top } = el.getBoundingClientRect();
+      if (top < -1 || top >= window.innerHeight) el.scrollIntoView({ block: field ? "center" : "start" });
+    });
   };
   setTimeout(find, 0);
+}
+
+/** Runs `show` again each time the page changes height, and `check` halfway and last, until it has had time to load or the user scrolls themselves. */
+function settle(show: () => void, check: () => void) {
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(show);
+  const own = ["wheel", "touchstart", "pointerdown", "keydown"];
+  const stop = () => {
+    observer.disconnect();
+    clearTimeout(half);
+    clearTimeout(end);
+    own.forEach((e) => window.removeEventListener(e, stop));
+  };
+  const half = setTimeout(check, SETTLE_MS / 2);
+  const end = setTimeout(() => {
+    check();
+    stop();
+  }, SETTLE_MS);
+  own.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+  observer.observe(document.body);
 }
 
 /**

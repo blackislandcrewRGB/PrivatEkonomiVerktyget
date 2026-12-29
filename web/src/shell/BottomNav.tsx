@@ -4,7 +4,7 @@ import { Ellipsis, EyeOff, Moon, Search, Sun, X } from "lucide-react";
 import { cn } from "../lib/cn";
 import { resolvedTheme, setThemePreference, useThemePreference } from "../lib/theme";
 import { usePrivacy } from "../privacy";
-import { useReviewCount } from "./badges";
+import { useViewBadges } from "./badges";
 import { navigate, useViews, type ViewId } from "./routes";
 
 /** In the tab bar; the rest are under 'Mer'. */
@@ -18,7 +18,7 @@ const SHORT: Partial<Record<ViewId, string>> = { recurring: "Fasta", shared: "De
  */
 export function BottomNav({ current, onOpenPalette }: { current: ViewId; onOpenPalette: () => void }) {
   const [more, setMore] = useState(false);
-  const toReview = useReviewCount();
+  const badges = useViewBadges();
   const { showPrivate, setShowPrivate } = usePrivacy();
   useThemePreference();
   const dark = resolvedTheme() === "dark";
@@ -30,7 +30,7 @@ export function BottomNav({ current, onOpenPalette }: { current: ViewId; onOpenP
     const v = views.find((x) => x.id === id)!;
     const Icon = v.icon;
     const active = id === current;
-    const badge = id === "transactions" && toReview ? toReview : null;
+    const badge = badges[id];
     return (
       <a
         key={id}
@@ -44,9 +44,9 @@ export function BottomNav({ current, onOpenPalette }: { current: ViewId; onOpenP
       >
         <Icon className="size-[22px]" aria-hidden />
         {SHORT[id] ?? v.label}
-        {badge !== null && (
-          <span className="absolute left-1/2 top-1 ml-2 min-w-5 rounded-full bg-warning px-1 text-center text-[10px] font-semibold leading-4 text-background tabular-nums" aria-label={`${badge} att granska`}>
-            {badge > 99 ? "99+" : badge}
+        {badge && (
+          <span className="absolute left-1/2 top-1 ml-2 min-w-5 rounded-full bg-warning px-1 text-center text-[10px] font-semibold leading-4 text-background tabular-nums" aria-label={badge.label}>
+            {badge.count > 99 ? "99+" : badge.count}
           </span>
         )}
       </a>
@@ -61,9 +61,12 @@ export function BottomNav({ current, onOpenPalette }: { current: ViewId; onOpenP
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-sidebar/95 pb-[env(safe-area-inset-bottom)] backdrop-blur nav:hidden"
       >
         {TABS.map(tab)}
-        <button type="button" onClick={() => setMore(true)} aria-expanded={more} className={cn("flex flex-col items-center gap-0.5 pb-1 pt-2 text-[11px]", moreActive ? "font-medium text-foreground" : "text-muted")}>
+        <button type="button" onClick={() => setMore(true)} aria-expanded={more} className={cn("relative flex flex-col items-center gap-0.5 pb-1 pt-2 text-[11px]", moreActive ? "font-medium text-foreground" : "text-muted")}>
           <Ellipsis className="size-[22px]" aria-hidden />
           Mer
+          {rest.some((v) => badges[v.id]) && (
+            <span className="absolute left-1/2 top-1.5 ml-2.5 size-2 rounded-full bg-warning" role="img" aria-label={rest.flatMap((v) => badges[v.id]?.label ?? []).join(", ")} />
+          )}
         </button>
       </nav>
 
@@ -91,7 +94,12 @@ export function BottomNav({ current, onOpenPalette }: { current: ViewId; onOpenP
                         navigate(v.id);
                       }}
                     >
-                      <Icon className="size-5 text-muted" aria-hidden /> {v.label}
+                      <Icon className="size-5 text-muted" aria-hidden /> <span className="flex-1 text-left">{v.label}</span>
+                      {badges[v.id] && (
+                        <span className="rounded-full bg-warning-soft px-2 text-xs font-medium text-warning tabular-nums" aria-label={badges[v.id]!.label}>
+                          {badges[v.id]!.count}
+                        </span>
+                      )}
                     </button>
                   </li>
                 );

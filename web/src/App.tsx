@@ -6,6 +6,7 @@ import { TransactionsPage } from "./views/transactions/TransactionsPage";
 import { SettingsView } from "./views/settings/SettingsView";
 import { RecurringView } from "./views/recurring/RecurringView";
 import { OverviewView } from "./views/overview/OverviewView";
+import { FillInView } from "./views/fillin/FillInView";
 import { ManualEntryHost } from "./views/overview/ManualEntry";
 import { SharedView } from "./views/shared/SharedView";
 import { AnalysisView } from "./views/analysis/AnalysisView";
@@ -41,6 +42,8 @@ export function App() {
           )}
           {view === "overview" ? (
             <OverviewView onNavigate={(t) => navigate(t)} />
+          ) : view === "fillin" ? (
+            <FillInView onSaved={refreshBadges} />
           ) : view === "categories" ? (
             <CategoriesView />
           ) : view === "imports" ? (

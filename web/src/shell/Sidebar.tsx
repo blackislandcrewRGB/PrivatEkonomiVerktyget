@@ -4,12 +4,12 @@ import { resolvedTheme, setThemePreference, useThemePreference } from "../lib/th
 import { usePrivacy } from "../privacy";
 import { KeyHint, Kbd } from "../components/KeyHint";
 import { Tooltip } from "../components/ui/tooltip";
-import { useReviewCount } from "./badges";
+import { useViewBadges } from "./badges";
 import { navigate, useViews, viewKey, type ViewId } from "./routes";
 
 /**
  * The app menu: 240 px with labels, or 64 px with icons only. The
- * Transaktioner badge is the number of rows to review.
+ * badges are the rows to review on Transaktioner and what is late on Fyll i.
  */
 export function Sidebar({
   current,
@@ -23,7 +23,7 @@ export function Sidebar({
   onOpenPalette: () => void;
 }) {
   const views = useViews();
-  const toReview = useReviewCount();
+  const badges = useViewBadges();
   const { showPrivate, setShowPrivate } = usePrivacy();
   useThemePreference(); // re-render when the theme changes
   const dark = resolvedTheme() === "dark";
@@ -65,12 +65,13 @@ export function Sidebar({
       </div>
 
       <nav aria-label="Huvudmeny" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-1">
-        {views.map((v, i) => {
+        {views.map((v) => {
           const active = v.id === current;
-          const badge = v.id === "transactions" && toReview ? toReview : null;
+          const badge = badges[v.id];
+          const key = viewKey(views, v.id);
           const Icon = v.icon;
           return (
-            <KeyHint key={v.id} label={collapsed ? v.label : undefined} keys={viewKey(i) ? ["ctrl", viewKey(i)!] : []} side="right">
+            <KeyHint key={v.id} label={collapsed ? v.label : undefined} keys={key ? ["ctrl", key] : []} side="right">
               <a
                 href={v.path}
                 onClick={(e) => {
@@ -89,15 +90,15 @@ export function Sidebar({
               >
                 <Icon className={cn("size-[18px] shrink-0", active && "text-foreground")} />
                 {!collapsed && <span className="flex-1 truncate">{v.label}</span>}
-                {badge !== null &&
+                {badge &&
                   (collapsed ? (
-                    <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-warning" aria-label={`${badge} att granska`} />
+                    <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-warning" aria-label={badge.label} />
                   ) : (
                     <span
                       className="rounded-full bg-warning-soft px-1.5 text-xs font-medium text-warning tabular-nums"
-                      title={`${badge} att granska`}
+                      title={badge.label}
                     >
-                      {badge}
+                      {badge.count}
                     </span>
                   ))}
               </a>

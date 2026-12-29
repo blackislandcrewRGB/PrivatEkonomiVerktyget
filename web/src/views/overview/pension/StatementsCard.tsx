@@ -4,6 +4,8 @@ import { parseKr, sendJson, type PensionStatementCheck, type PensionStatementFig
 import { Card } from "../../../components/Card";
 import { Button } from "../../../components/ui/button";
 import { notify } from "../../../components/Toast";
+import { useFormIntent } from "../../../shell/intents";
+import { scrollToAnchor } from "../../../shell/routes";
 import { cn } from "../../../lib/cn";
 import { kr } from "../format";
 import { field } from "./ForecastCard";
@@ -48,6 +50,10 @@ function Declared({ c }: { c: PensionStatementCheck }) {
  */
 export function StatementsCard({ checks, capOre, capYear, onChanged }: { checks: PensionStatementCheck[]; capOre: number | null; capYear: number | null; onChanged: () => void }) {
   const [adding, setAdding] = useState(false);
+  useFormIntent("pensionStatement", true, () => {
+    setAdding(true);
+    scrollToAnchor("statements-title");
+  });
   const [draft, setDraft] = useState({ year: "", pensionableIncomeOre: "", incomePensionRightOre: "", premiumPensionRightOre: "" });
   const [error, setError] = useState<string | null>(null);
 

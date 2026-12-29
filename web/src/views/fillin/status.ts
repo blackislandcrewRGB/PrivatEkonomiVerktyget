@@ -1,5 +1,5 @@
-import type { ManualDataItem, ManualDataStatus } from "../../../api";
-import { dm, monthShort } from "../format";
+import type { ManualDataItem, ManualDataStatus } from "../../api";
+import { dm, monthShort } from "../overview/format";
 
 /** The filter's choices: 'late' is Inaktuell and Aldrig ifylld together. */
 export type StatusFilter = "all" | "soon" | "late" | "ok" | "info";

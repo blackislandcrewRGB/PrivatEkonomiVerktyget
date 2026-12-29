@@ -9,6 +9,7 @@ import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
 import { refreshBadges } from "./badges";
 import { isTyping, useHotkeys } from "./hotkeys";
+import { WindowDrop } from "./WindowDrop";
 import { ModuleOff } from "./ModuleOff";
 import { loadModules, useModules } from "../lib/modules";
 import { navigate, useView, useViews, viewDef, viewKey, type ViewId } from "./routes";
@@ -50,7 +51,7 @@ export function AppShell({ children }: { children: (view: ViewId) => ReactNode }
   useHotkeys({
     "mod+k": () => setPaletteOpen((o) => !o),
     "mod+\\": toggleSidebar,
-    ...Object.fromEntries(views.flatMap((v, i) => (viewKey(i) ? [[`mod+${viewKey(i)}`, () => navigate(v.id)]] : []))),
+    ...Object.fromEntries(views.flatMap((v) => (viewKey(views, v.id) ? [[`mod+${viewKey(views, v.id)}`, () => navigate(v.id)]] : []))),
   });
 
   // ⌘Z undoes the latest change that offered 'Ångra' (not while typing: there it undoes text).
@@ -92,11 +93,12 @@ export function AppShell({ children }: { children: (view: ViewId) => ReactNode }
       >
         {/* Phones: 16 px gutters, room for the tab bar at the bottom. */}
         <main className="mx-auto max-w-[1200px] px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-4 nav:px-6 nav:pb-16 nav:pt-6">
-          <PageHeader title={viewDef(view).label} appearance={["overview", "transactions", "recurring", "shared", "imports", "categories", "commute", "salary", "items", "settings", "analysis"].includes(view) ? "v2" : "default"} />
+          <PageHeader title={viewDef(view).label} appearance={["overview", "fillin", "transactions", "recurring", "shared", "imports", "categories", "commute", "salary", "items", "settings", "analysis"].includes(view) ? "v2" : "default"} />
           {def.module && loaded && !modules[def.module] ? <ModuleOff module={def.module} /> : children(view)}
         </main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onToggleSidebar={toggleSidebar} />
+      <WindowDrop view={view} />
       <Toaster />
     </TooltipProvider>
   );

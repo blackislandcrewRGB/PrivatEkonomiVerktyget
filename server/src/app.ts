@@ -51,6 +51,7 @@ import { enableBankingRoutes } from "./routes/enableBanking.js";
 import { createBankService, type BankService } from "./enableBanking/service.js";
 import { iconRoutes } from "./routes/icons.js";
 import { attachmentRoutes, itemRoutes } from "./routes/items.js";
+import { fileRoutes } from "./routes/files.js";
 import { receiptRoutes } from "./routes/receipts.js";
 import { productRoutes } from "./routes/products.js";
 import { attachmentsDir } from "./items/attachments.js";
@@ -328,6 +329,7 @@ export function createApp(
 
   app.route("/data", dataRoutes(db, info));
   app.route("/items", itemRoutes(db));
+  app.route("/files", fileRoutes());
   app.route("/receipts", receiptRoutes(db));
   app.route("/products", productRoutes(db));
   app.route("/transactions", transactionRoutes(db));

@@ -21,7 +21,7 @@ const monthName = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString
 const input = "h-8 w-28 rounded-md border border-hairline bg-card px-2 text-right text-sm tabular-nums outline-none focus:border-ring";
 
 type Field = { key: keyof SalaryConstants; label: string; kind: "kr" | "hours"; decimals?: boolean };
-const FIELDS: Field[] = [
+export const CONSTANT_FIELDS: Field[] = [
   { key: "monthlySalary", label: "Månadslön (011)", kind: "kr" },
   { key: "industrySupplement", label: "Fast tillägg (01d)", kind: "kr" },
   { key: "salarySupplement", label: "Lönetillägg (02f)", kind: "kr" },
@@ -85,11 +85,11 @@ export function SalarySection({ open, onToggle, match, sites, onSites }: Section
   const setLag = (lagMonths: number) => sendJson("PUT", "/salary/settings", { lagMonths }).then(load, fail);
   const edit = (c: SalaryConstants) => {
     setEditing(c.id);
-    setDraft(Object.fromEntries(FIELDS.map((f) => [f.key, c[f.key] === null ? "" : String(f.kind === "kr" ? (c[f.key] as number) / 100 : c[f.key]).replace(".", ",")])));
+    setDraft(Object.fromEntries(CONSTANT_FIELDS.map((f) => [f.key, c[f.key] === null ? "" : String(f.kind === "kr" ? (c[f.key] as number) / 100 : c[f.key]).replace(".", ",")])));
   };
   const save = async (c: SalaryConstants) => {
     const patch: Record<string, number> = {};
-    for (const f of FIELDS) {
+    for (const f of CONSTANT_FIELDS) {
       const raw = draft[f.key as string]?.replace(/\s/g, "").replace(",", ".");
       if (!raw) continue;
       const v = f.kind === "kr" ? Math.round(Number(raw) * 100) : Number(raw);
@@ -146,7 +146,7 @@ export function SalarySection({ open, onToggle, match, sites, onSites }: Section
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {FIELDS.map((f) => (
+                  {CONSTANT_FIELDS.map((f) => (
                     <tr key={f.key as string}>
                       <td className="py-1.5 pr-3">{f.label}</td>
                       {data.constants.map((c) => (

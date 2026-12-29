@@ -3,6 +3,7 @@ import { getJson, type PensionEntry, type PensionOverview } from "../../../api";
 import { Landmark, Plus } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { EmptyState } from "../../../components/EmptyState";
+import { useFormIntent } from "../../../shell/intents";
 import { EntriesCard } from "./EntriesCard";
 import { ForecastCard } from "./ForecastCard";
 import { InflowCard } from "./InflowCard";
@@ -40,6 +41,7 @@ export function Pension() {
     // Loaded once with the view; an envelope saved or removed reloads it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useFormIntent("pension", data !== null, (id) => setEditing(data!.entries.find((e) => e.id === id) ?? null));
   if (!data) return null;
   if (data.entries.length === 0)
     return (

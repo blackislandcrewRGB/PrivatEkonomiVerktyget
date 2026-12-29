@@ -136,7 +136,7 @@ export function TaxReturnsSection({ open, onToggle, match }: SectionProps) {
     <CompactRow id="deklaration" name="Deklaration" summary={s.summary} hint={s.hint} open={open} onToggle={onToggle}>
       <div className="space-y-3">
         <p className="text-[12px] leading-snug text-ink-2">
-          Raderna ur inkomstdeklarationen per inkomstår, i kronor. Dra Skatteverkets kvittens (Mina sidor › Deklaration) till Importer, eller mata in raderna
+          Raderna ur inkomstdeklarationen per inkomstår, i kronor. Dra Skatteverkets kvittens (Mina sidor › Deklaration) till Fyll i, eller mata in raderna
           här. Namn, personnummer och kvittensnummer sparas aldrig.
         </p>
         {list.length > 0 && (

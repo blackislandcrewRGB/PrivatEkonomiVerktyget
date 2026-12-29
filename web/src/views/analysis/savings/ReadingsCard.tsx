@@ -105,6 +105,7 @@ export function ReadingsCard({
         <input type="date" aria-label="Datum" value={date} max={isoDate(new Date())} onChange={(e) => setDate(e.target.value)} className={cn(FIELD, "h-8 w-36 flex-none")} />
         <label className={cn(FIELD, "flex h-8 min-w-24 flex-1 items-center gap-1 focus-within:border-accent")}>
           <input
+            id={`holding-${h.id}-value`}
             inputMode="decimal"
             aria-label={`Värde för ${h.name}`}
             value={value}

@@ -23,7 +23,7 @@ describe("Att fylla i › Deklarationskvittens", () => {
     const db = withPayslip();
     saveTaxReturn(db, 2024, { submittedAt: "2025-03-21", boxes: { employmentIncome: 1 } }, "2026-01-10");
     // February: last spring's (2024) is in.
-    expect(row(db, "2026-02-20")).toMatchObject({ status: "ok", note: "Inkomståret 2024 är inläst (skickad 21/3 2025).", group: "Skatt", link: { view: "imports" } });
+    expect(row(db, "2026-02-20")).toMatchObject({ status: "ok", note: "Inkomståret 2024 är inläst (skickad 21/3 2025).", group: "En gång om året", link: { view: "imports" } });
     expect(row(db, "2026-03-01")).toMatchObject({ status: "soon", note: "Deklarera inkomståret 2025 senast 2 maj och läs in kvittensen." });
     expect(row(db, "2026-05-02")!.status).toBe("soon");
     expect(row(db, "2026-05-03")).toMatchObject({ status: "overdue", note: "Kvittensen för inkomståret 2025 saknas." });

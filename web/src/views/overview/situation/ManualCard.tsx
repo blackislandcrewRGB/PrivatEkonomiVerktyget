@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../components/ui/dialog";
 import { notify } from "../../../components/Toast";
 import { cn } from "../../../lib/cn";
+import { useFormIntent } from "../../../shell/intents";
 import type { ViewId } from "../../../shell/routes";
 import { dm, kr } from "../format";
 
@@ -21,6 +22,7 @@ export function ManualCard({ reload, onSaved, onNavigate }: { reload: unknown; o
   useEffect(() => {
     getJson<ManualBalance[]>("/networth/manual").then(setRows, () => setRows([]));
   }, [reload]);
+  useFormIntent("manual", rows !== null, (id) => setEditing(rows!.find((r) => r.id === id) ?? null));
 
   return (
     <Card aria-labelledby="manual-title" className="flex flex-col gap-3">

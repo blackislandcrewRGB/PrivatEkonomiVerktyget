@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { receiptLines, transactions } from "../db/schema.js";
 import { ReceiptError, parseReceipt, scrubReceiptText, type ParsedLine, type ParsedReceipt } from "../receipts/parse.js";
@@ -40,6 +40,20 @@ function purchase(db: Db, transactionId: number | null, totalOre: number | null)
     matchesTotal: totalOre !== null && Math.abs(row.amount) === totalOre,
     hasReceipt: !!receiptForTransaction(db, row.id),
   };
+}
+
+/** Purchases of exactly the receipt's total within a few days of it, without a receipt yet. */
+function purchasesFor(db: Db, parsed: ParsedReceipt) {
+  if (parsed.totalOre === null || parsed.purchaseDate === null) return [];
+  const day = sql<string>`coalesce(${transactions.transactionDate}, ${transactions.bookingDate})`;
+  return db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(and(eq(transactions.amount, -parsed.totalOre), isNull(transactions.deletedAt), sql`abs(julianday(${day}) - julianday(${parsed.purchaseDate})) <= 5`))
+    .orderBy(sql`abs(julianday(${day}) - julianday(${parsed.purchaseDate}))`)
+    .all()
+    .map((t) => purchase(db, t.id, parsed.totalOre)!)
+    .filter((t) => !t.hasReceipt);
 }
 
 /** What the client sends back to save, after the user has looked the rows over. */
@@ -116,6 +130,8 @@ export function receiptRoutes(db: Db) {
         receiptDate: parsed.purchaseDate,
         purchaseDate: parsed.purchaseDate ?? tx?.transactionDate ?? tx?.bookingDate ?? null,
         transaction: tx,
+        /** Read without a purchase: the ones it can be, nearest day first. */
+        candidates: transactionId === null ? purchasesFor(db, parsed) : [],
       };
     }),
   );

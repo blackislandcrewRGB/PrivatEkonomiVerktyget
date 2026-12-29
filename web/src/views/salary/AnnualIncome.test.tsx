@@ -44,7 +44,7 @@ describe("Lön › Årsinkomst", () => {
     render(<AnnualIncome />);
     expect(await screen.findByText(/^~301\s000\skr$/)).toBeInTheDocument();
     expect(screen.getByTestId("annual-span")).toHaveTextContent(/mellan 297\s000\skr och 305\s000\skr · 2 månader kvar à 25\s000\skr ± 2\s000\skr/);
-    expect(screen.getByTestId("annual-change")).toHaveTextContent("2025 saknas: läs in deklarationskvittensen i Importer");
+    expect(screen.getByTestId("annual-change")).toHaveTextContent("2025 saknas: läs in deklarationskvittensen på Fyll i");
     const bar = document.querySelector('[data-year="2024"]')!;
     expect(bar).toHaveTextContent("300k");
     expect(bar.querySelector("[data-change]")).toHaveTextContent("+20 %");

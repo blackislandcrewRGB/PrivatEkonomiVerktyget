@@ -77,6 +77,22 @@ describe("reading a receipt over the API", () => {
     expect(db.select().from(receipts).all()).toEqual([]);
   });
 
+  it("read without a purchase it names the ones it can be: same amount, near the day, no receipt yet", async () => {
+    const { db, app } = setup();
+    const first = (await parse(app, { text: fixture("ica.txt") })) as ParsedResponse & { candidates: { id: number }[] };
+    expect(first.candidates).toEqual([]);
+    const day = (n: number) => new Date(Date.parse(`${first.purchaseDate}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const later = tx(db, -first.totalOre!, "ICA", day(4));
+    const same = tx(db, -first.totalOre!, "ICA", day(0));
+    tx(db, -first.totalOre!, "ICA", day(6));
+    tx(db, -first.totalOre! - 100, "ICA", day(0));
+    tx(db, first.totalOre!, "ICA", day(0));
+    const ids = async () => ((await parse(app, { text: fixture("ica.txt") })) as unknown as typeof first).candidates.map((t) => t.id);
+    expect(await ids()).toEqual([same.id, later.id]);
+    await save(app, fixture("ica.txt"), same.id);
+    expect(await ids()).toEqual([later.id]);
+  });
+
   it("says whether the receipt fits the purchase it was read for", async () => {
     const { db, app } = setup();
     const row = tx(db, -9120, "ICA SUPERMARKET EXEMPELSTAD");

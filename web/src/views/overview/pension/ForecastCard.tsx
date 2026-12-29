@@ -3,6 +3,8 @@ import { parseKr, sendJson, type PensionForecast, type PensionOverview } from ".
 import { Card } from "../../../components/Card";
 import { Button } from "../../../components/ui/button";
 import { notify } from "../../../components/Toast";
+import { useFormIntent } from "../../../shell/intents";
+import { scrollToAnchor } from "../../../shell/routes";
 import { cn } from "../../../lib/cn";
 import { todayIso } from "../../../lib/today";
 import { dm, kr } from "../format";
@@ -23,6 +25,10 @@ export const field = "h-8 rounded-lg border border-ink-3/35 bg-card px-2.5 text-
  */
 export function ForecastCard({ forecasts, onChanged, className }: { forecasts: PensionOverview["forecasts"]; onChanged: () => void; className?: string }) {
   const [adding, setAdding] = useState(false);
+  useFormIntent("pensionForecast", true, () => {
+    setAdding(true);
+    scrollToAnchor("forecast-title");
+  });
   const empty = { madeOn: todayIso(), retirementAge: "", monthly: "", assumptions: "", note: "" };
   const [draft, setDraft] = useState(empty);
   const [error, setError] = useState<string | null>(null);

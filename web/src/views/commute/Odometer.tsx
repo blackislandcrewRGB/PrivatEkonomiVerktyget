@@ -110,6 +110,7 @@ export function Odometer({ data, onChanged, onError }: { data: FuelOverview; onC
           className="h-8 min-w-0 flex-[1.3] basis-0 rounded-[9px] border border-neutral-bar/70 bg-card px-2 text-[13px] text-ink outline-none focus:border-accent"
         />
         <input
+          id="odometer-reading"
           inputMode="numeric"
           aria-label="Mätarställning"
           value={reading}

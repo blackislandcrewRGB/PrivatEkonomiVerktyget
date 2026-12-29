@@ -664,6 +664,8 @@ export const fuelPrices = sqliteTable("fuel_prices", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   date: text("date").notNull().unique(),
   price: integer("price").notNull(),
+  /** The receipt the price came with, and goes with; null = typed in. */
+  fillId: integer("fill_id").references((): AnySQLiteColumn => fuelFills.id, { onDelete: "cascade" }),
   createdAt: text("created_at").notNull().default(now),
 });
 

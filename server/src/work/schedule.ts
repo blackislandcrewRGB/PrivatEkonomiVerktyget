@@ -1,5 +1,6 @@
 import type { Db } from "../db/client.js";
-import { workShiftDays } from "../db/schema.js";
+import { salaryMonths, workShiftDays } from "../db/schema.js";
+import { getModules } from "../settings.js";
 import { daysInMonth } from "../overview/dates.js";
 import { setShiftDay, setShifts } from "../fuel/fuel.js";
 import { extractPdfLines, type PdfLine } from "../import/pdfText.js";
@@ -7,7 +8,7 @@ import { setScheduleReceived } from "../salary/schedule.js";
 import { listSickDays } from "../salary/sick.js";
 import { addSite, listSites, updateSite } from "./sites.js";
 import { workedDays } from "./shifts.js";
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 
 /**
  * The employer's work schedule ('Arbetstidsschema', a text PDF): a row per
@@ -44,9 +45,12 @@ const TIMES = /\b\d{4}-\d{4} \d{1,2}:\d{2}\b/;
 const TOTAL = /^TOTAL ARBETSTID F.R PERIODEN: ?(\d+):(\d{2})/i;
 const clock = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 
+const textOf = (lines: PdfLine[]) => lines.map((l) => l.items.map((i) => i.text).join(" ").replace(/\s+/g, " ").trim());
+export const looksLikeSchedule = (lines: PdfLine[]) => textOf(lines).some((t) => /^Arbetstidsschema/i.test(t));
+
 export function parseSchedule(lines: PdfLine[]): Schedule {
-  const text = lines.map((l) => l.items.map((i) => i.text).join(" ").replace(/\s+/g, " ").trim());
-  if (!text.some((t) => /^Arbetstidsschema/i.test(t))) throw new ScheduleError("Filen är inget arbetstidsschema som verktyget kan läsa.");
+  const text = textOf(lines);
+  if (!looksLikeSchedule(lines)) throw new ScheduleError("Filen är inget arbetstidsschema som verktyget kan läsa.");
 
   const shifts: ScheduleShift[] = [];
   let month: string | null = null;
@@ -108,6 +112,8 @@ export interface SchedulePreview {
     changed: { date: string; from: number; to: number }[];
     /** Whole days entered as sick under Lön: not driven, so left unmarked. */
     sick: string[];
+    /** What Lön has for the month: nothing, hours typed in, or the shifts' already. Null with Lön switched off. */
+    salary: { mode: "none" | "manual" | "shifts"; hours: number } | null;
   }[];
   /** The schedule's places: the one known by that number, else a guess (the only one without a number whose shift is as long). */
   codes: { code: string; shifts: number; minutes: number; siteId: number | null; suggested: number | null }[];
@@ -118,6 +124,12 @@ const sickDates = (db: Db, shifts: ScheduleShift[]) => {
   const sick = new Map(listSickDays(db).map((d) => [d.date, d.hours * 60]));
   return new Set(shifts.filter((s) => (sick.get(s.date) ?? 0) >= s.minutes - 1).map((s) => s.date));
 };
+
+function salaryOf(db: Db, month: string): SchedulePreview["months"][number]["salary"] {
+  if (!getModules(db).salary) return null;
+  const row = db.select().from(salaryMonths).where(eq(salaryMonths.month, month)).get();
+  return { mode: row?.hoursMode ?? "none", hours: row?.hours ?? 0 };
+}
 
 export function previewSchedule(db: Db, schedule: Schedule): SchedulePreview {
   const sites = listSites(db);
@@ -150,6 +162,7 @@ export function previewSchedule(db: Db, schedule: Schedule): SchedulePreview {
           return [{ date: s.date, from: day.minutes, to: s.minutes }];
         }),
         sick: [...sick],
+        salary: salaryOf(db, m.month),
       };
     }),
   };
@@ -168,9 +181,11 @@ export type ScheduleSites = Record<string, number | { name: string; color: strin
 /**
  * Saves the schedule: each month's days become the schedule's, every shift
  * with its place and length, and the month's schedule is ticked off as
- * received. The places are remembered by their number until next time.
+ * received. The places are remembered by their number until next time. The
+ * months in `hoursFor` take their hours in Lön from the shifts from now on;
+ * whatever else is entered there (vacation, OB) stays.
  */
-export function applySchedule(db: Db, schedule: Schedule, where: ScheduleSites): { months: string[]; shifts: number } {
+export function applySchedule(db: Db, schedule: Schedule, where: ScheduleSites, hoursFor: string[] = []): { months: string[]; shifts: number } {
   return db.transaction((txn) => {
     const tx = txn as unknown as Db;
     const all = schedule.months.flatMap((m) => m.shifts);
@@ -194,6 +209,14 @@ export function applySchedule(db: Db, schedule: Schedule, where: ScheduleSites):
       setShifts(tx, m.month, 0);
       for (const s of m.shifts) if (!sick.has(s.date)) setShiftDay(tx, s.date, true, { siteId: ids.get(s.code)!, minutes: s.minutes });
       setScheduleReceived(tx, m.month, true);
+      if (hoursFor.includes(m.month)) {
+        const hoursMode = "shifts" as const;
+        const updatedAt = new Date().toISOString();
+        tx.insert(salaryMonths)
+          .values({ month: m.month, hours: Math.round((m.minutes / 60) * 100) / 100, hoursMode, updatedAt })
+          .onConflictDoUpdate({ target: salaryMonths.month, set: { hoursMode, updatedAt } })
+          .run();
+      }
     }
     return { months: schedule.months.map((m) => m.month), shifts: all.length };
   });

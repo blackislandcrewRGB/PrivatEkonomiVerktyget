@@ -7,7 +7,7 @@ import { todayLocal } from "./overview/dates.js";
 /**
  * Where the heavy answers are worked out from the database and the date
  * alone: Översikt, the menu's review count, the digest, net worth, the cash
- * flow, Analys, Fasta utgifter, Lön and Sparande efter inflation. Their GETs are kept until the
+ * flow, Analys, Fasta utgifter, Lön, Sparande efter inflation and Fyll i. Their GETs are kept until the
  * database changes.
  */
 export const CACHED_PATHS = [
@@ -20,6 +20,7 @@ export const CACHED_PATHS = [
   "/api/recurring-expenses",
   "/api/salary",
   "/api/savings/real",
+  "/api/manual-data",
 ];
 
 const MAX_ENTRIES = 100;

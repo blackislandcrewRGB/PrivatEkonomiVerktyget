@@ -6,10 +6,11 @@ import type { PdfLine } from "../src/import/pdfText.js";
 import { listMonths, overtimeByMonth, setMonth, setSalarySettings, weekOvertime } from "../src/salary/salary.js";
 import { receivedSchedules } from "../src/salary/schedule.js";
 import { setSickDay } from "../src/salary/sick.js";
+import { setModules } from "../src/settings.js";
 import { applySchedule, parseSchedule, previewSchedule } from "../src/work/schedule.js";
 import { workByMonth, workedDays } from "../src/work/shifts.js";
 import { addSite, defaultSite, deleteSite, listSites } from "../src/work/sites.js";
-import { freshDb } from "./helpers.js";
+import { freshDb, textPdf } from "./helpers.js";
 
 /**
  * The work schedule read in, and what the shifts' places do to the hours, the
@@ -65,6 +66,28 @@ describe("reading the schedule", () => {
 });
 
 describe("saving the schedule", () => {
+  it("lets the hours in Lön follow the shifts for the months asked for, and says what is there now", () => {
+    const db = freshDb();
+    const s = parseSchedule(schedule());
+    expect(previewSchedule(db, s).months[0].salary).toBeNull();
+    setModules(db, { salary: true });
+    expect(previewSchedule(db, s).months[0].salary).toEqual({ mode: "none", hours: 0 });
+    setMonth(db, "2027-03", { hours: 60, vacationHours: 8, obHours: { "150": 3 } });
+    expect(previewSchedule(db, s).months[0].salary).toEqual({ mode: "manual", hours: 60 });
+    applySchedule(db, s, { "5550": 1, "5551": NEW });
+    expect(listMonths(db)[0]).toMatchObject({ hoursMode: "manual", effectiveHours: 60 });
+    const places = Object.fromEntries(listSites(db).map((x) => [x.code!, x.id]));
+    applySchedule(db, s, places, ["2027-03"]);
+    // The vacation and the OB typed in stay: 55 + 8.
+    expect(listMonths(db)[0]).toMatchObject({ hoursMode: "shifts", effectiveHours: 63, vacationHours: 8, obHours: { "150": 3 } });
+  });
+
+  it("adds the month to Lön when it isn't there", () => {
+    const db = freshDb();
+    applySchedule(db, parseSchedule(schedule()), { "5550": 1, "5551": NEW }, ["2027-03", "2027-05"]);
+    expect(listMonths(db).map((m) => [m.month, m.effectiveHours])).toEqual([["2027-03", 55]]);
+  });
+
   it("guesses the place whose shift is as long, and says what changes", () => {
     const db = freshDb();
     setShiftDay(db, day(2), true);
@@ -117,6 +140,24 @@ describe("saving the schedule", () => {
     expect(() => applySchedule(db, s, { "5550": 1, "5551": { ...NEW, name: "Ordinarie" } })).toThrow(/redan/);
     expect(workedDays(db).map((d) => d.date)).toEqual([day(3)]);
     expect(listSites(db)).toMatchObject([{ code: null }]);
+  });
+
+  it("over the API: looked at first, then saved with the hours in Lön for the months named", async () => {
+    const db = freshDb();
+    setModules(db, { salary: true, commute: true });
+    const app = createApp(db, { databasePath: ":memory:" });
+    const send = async (fields: Record<string, string> = {}) => {
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array(textPdf(schedule().map((l) => l.items.map((i) => i.text))))], "schema.pdf"));
+      for (const [k, v] of Object.entries(fields)) form.append(k, v);
+      const res = await app.request("/api/work-sites/schedule", { method: "POST", body: form });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await send()).toMatchObject({ minutes: 3300, months: [{ month: "2027-03", shifts: 7 }] });
+    expect(listMonths(db)).toEqual([]);
+    expect(await send({ sites: JSON.stringify({ "5550": 1, "5551": NEW }), hoursFor: "2027-03" })).toEqual({ months: ["2027-03"], shifts: 7 });
+    expect(listMonths(db)).toMatchObject([{ month: "2027-03", hoursMode: "shifts", effectiveHours: 55 }]);
   });
 
   it("over the API a file that is no PDF is refused in words", async () => {

@@ -78,9 +78,11 @@ export async function parseNorwegianPdf(bytes: Uint8Array): Promise<NorwegianInv
   return parseNorwegianLines(lines);
 }
 
+export const looksLikeNorwegianLines = (lines: PdfLine[]) => lines.some((l) => l.items.some((i) => /Bank Norwegian/i.test(i.text)));
+
 /** Parses already extracted lines. Separate from PDF reading so it can be tested with synthetic invoices. */
 export function parseNorwegianLines(lines: PdfLine[]): NorwegianInvoice {
-  if (!lines.some((l) => l.items.some((i) => /Bank Norwegian/i.test(i.text)))) {
+  if (!looksLikeNorwegianLines(lines)) {
     throw new ImportParseError("PDF:en ser inte ut som en faktura från Bank Norwegian.");
   }
   const statement = parseStatement(lines);

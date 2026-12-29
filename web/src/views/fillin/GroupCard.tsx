@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Collapsible as C } from "radix-ui";
-import type { ManualDataItem } from "../../../api";
-import { Card } from "../../../components/Card";
-import { cn } from "../../../lib/cn";
+import type { ManualDataItem } from "../../api";
+import { Card } from "../../components/Card";
+import { cn } from "../../lib/cn";
 import { Row } from "./Row";
 import { foldedByDefault, oldest, summary } from "./status";
 
@@ -33,13 +33,13 @@ function storeOpen(group: string, open: boolean) {
 }
 
 /**
- * One group of Att fylla i as a card that folds: its name, a pill summing
+ * One group of Fyll i as a card that folds: its name, a pill summing
  * it up, how old its oldest row is and a chevron. Folded by default when
  * everything in it is up to date or only needed now and then; a group
  * opened or folded by hand stays so. With a status filter on, every group
  * with rows is open (and a fold then isn't remembered).
  */
-export function GroupCard({ group, items, thisYear, filtered }: { group: string; items: ManualDataItem[]; thisYear: string; filtered: boolean }) {
+export function GroupCard({ group, items, thisYear, filtered, onPick }: { group: string; items: ManualDataItem[]; thisYear: string; filtered: boolean; onPick: () => void }) {
   const [choice, setChoice] = useState<boolean | null>(() => storedOpen(group));
   const [openInFilter, setOpenInFilter] = useState(true);
   const open = filtered ? openInFilter : (choice ?? !foldedByDefault(items));
@@ -67,7 +67,7 @@ export function GroupCard({ group, items, thisYear, filtered }: { group: string;
         <C.Content>
           <ul className="divide-y divide-hairline border-t border-hairline pb-2">
             {items.map((i) => (
-              <Row key={i.key} item={i} thisYear={thisYear} action="link" />
+              <Row key={i.key} item={i} thisYear={thisYear} action="link" onPick={onPick} />
             ))}
           </ul>
         </C.Content>

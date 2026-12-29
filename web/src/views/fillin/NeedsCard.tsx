@@ -1,6 +1,6 @@
-import type { ManualDataItem } from "../../../api";
-import { Card } from "../../../components/Card";
-import { cn } from "../../../lib/cn";
+import type { ManualDataItem } from "../../api";
+import { Card } from "../../components/Card";
+import { cn } from "../../lib/cn";
 import { Row } from "./Row";
 
 /**
@@ -8,7 +8,7 @@ import { Row } from "./Row";
  * with an orange edge (red when something is late) and a blue Fyll i on
  * each row. Not there at all when nothing needs doing.
  */
-export function NeedsCard({ items, thisYear }: { items: ManualDataItem[]; thisYear: string }) {
+export function NeedsCard({ items, thisYear, onPick }: { items: ManualDataItem[]; thisYear: string; onPick: () => void }) {
   if (items.length === 0) return null;
   const late = items.filter((i) => i.status !== "soon").length;
   const soon = items.length - late;
@@ -24,7 +24,7 @@ export function NeedsCard({ items, thisYear }: { items: ManualDataItem[]; thisYe
       </div>
       <ul className="divide-y divide-hairline">
         {items.map((i) => (
-          <Row key={i.key} item={i} thisYear={thisYear} action="button" />
+          <Row key={i.key} item={i} thisYear={thisYear} action="button" onPick={onPick} />
         ))}
       </ul>
     </Card>

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Db } from "../db/client.js";
+import { dryRun } from "../db/dryRun.js";
 import { todayLocal } from "../overview/dates.js";
 import { isIsoDate } from "../import/text.js";
 import {
@@ -62,7 +63,8 @@ export function savingsRoutes(db: Db) {
    * Avanza's kontobesked (PDF, one or more as `files`) for the ISK and its
    * credit account. Each is read, checked (its balances must add up) and
    * kept as its movements; the file is not. All or nothing: one that can't
-   * be read keeps the others from being saved.
+   * be read keeps the others from being saved. dryRun '1' only says what
+   * they hold.
    */
   app.post("/avanza-statements", async (c) => {
     const body = await c.req.parseBody({ all: true });
@@ -70,9 +72,12 @@ export function savingsRoutes(db: Db) {
     if (!files.length) return c.json({ error: "Inga filer skickades." }, 400);
     if (files.some((f) => f.size > MAX_STATEMENT_BYTES)) return c.json({ error: "En fil är för stor." }, 413);
     try {
-      const parsed = [];
+      const parsed: Awaited<ReturnType<typeof readAvanzaStatement>>[] = [];
       for (const f of files) parsed.push(await readAvanzaStatement(new Uint8Array(await f.arrayBuffer())));
-      return c.json(parsed.map((s) => saveAvanzaStatement(db, s)));
+      const save = (to: Db) => parsed.map((s) => saveAvanzaStatement(to, s));
+      if (body.dryRun !== "1") return c.json(save(db));
+      const known = new Set(listAvanzaStatements(db).map((s) => `${s.account}|${s.periodFrom}`));
+      return c.json(dryRun(db, save).map((s) => ({ ...s, replaces: known.has(`${s.account}|${s.periodFrom}`) })));
     } catch (e) {
       if (e instanceof AvanzaStatementError) return c.json({ error: e.message }, 400);
       throw e;

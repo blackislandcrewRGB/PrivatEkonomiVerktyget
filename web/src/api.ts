@@ -965,6 +965,8 @@ export interface ParsedReceipt {
     matchesTotal: boolean;
     hasReceipt: boolean;
   } | null;
+  /** Read without a purchase: the ones it can be, nearest day first. */
+  candidates?: NonNullable<ParsedReceipt["transaction"]>[];
 }
 
 export const RECEIPT_STORE_NAMES: Record<ReceiptStore, string> = { lidl: "Lidl", ica: "ICA", willys: "Willys", rusta: "Rusta" };
@@ -1615,6 +1617,8 @@ export interface ReferenceMapping {
 
 /** Att fylla i: one thing typed in by hand, where it comes from and how old it is. */
 export type ManualDataStatus = "overdue" | "never" | "soon" | "ok" | "info";
+/** The form a row of Fyll i opens where it is typed in. */
+export type ManualDataForm = "receipt" | "deduction" | "cash" | "trade" | "manual" | "pension" | "pensionForecast" | "pensionStatement";
 export interface ManualDataItem {
   key: string;
   group: string;
@@ -1622,6 +1626,8 @@ export interface ManualDataItem {
   /** Where the figure is found in real life. */
   source: string;
   input: "upload" | "amount" | "form" | "fetch" | "login" | "click" | "file";
+  /** An uploaded file that can be typed in instead, at `link`. */
+  orByHand?: boolean;
   cadence: string;
   /** The day the figure is true for; a month or a year for some. */
   asOf: string | null;
@@ -1630,7 +1636,13 @@ export interface ManualDataItem {
   enteredOn: string | null;
   status: ManualDataStatus;
   note: string;
-  link: { view: "overview" | "imports" | "commute" | "salary" | "shared" | "analysis" | "settings"; search?: string; anchor?: string; editBalance?: number };
+  link: {
+    view: "overview" | "transactions" | "imports" | "commute" | "salary" | "shared" | "analysis" | "settings";
+    search?: string;
+    anchor?: string;
+    editBalance?: number;
+    form?: { name: ManualDataForm; id?: number };
+  };
 }
 
 /** Att göra: one thing to act on, dismissable for the day by id. */
@@ -1758,6 +1770,8 @@ export interface SchedulePreview {
     changed: { date: string; from: number; to: number }[];
     /** Whole days sick: left unmarked. */
     sick: string[];
+    /** What Lön has for the month; null with Lön switched off. */
+    salary?: { mode: "none" | "manual" | "shifts"; hours: number } | null;
   }[];
   codes: { code: string; shifts: number; minutes: number; siteId: number | null; suggested: number | null }[];
 }
@@ -1765,11 +1779,12 @@ export interface SchedulePreview {
 /** Per number in the schedule: the place's id, or a new place. */
 export type ScheduleSites = Record<string, number | { name: string; color: SiteColor; kmPerShift: number }>;
 
-/** Reads the schedule: without `sites` only a preview, with them it is saved. */
-export async function uploadSchedule<T = SchedulePreview>(file: File, sites?: ScheduleSites): Promise<T> {
+/** Reads the schedule: without `sites` only a preview, with them it is saved. The months in `hoursFor` take their hours in Lön from the shifts. */
+export async function uploadSchedule<T = SchedulePreview>(file: File, sites?: ScheduleSites, hoursFor: string[] = []): Promise<T> {
   const form = new FormData();
   form.append("file", file);
   if (sites) form.append("sites", JSON.stringify(sites));
+  if (hoursFor.length) form.append("hoursFor", hoursFor.join(","));
   const res = await fetch("/api/work-sites/schedule", { method: "POST", body: form });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(body.error ?? `${res.status} ${res.statusText}`);
@@ -2024,13 +2039,39 @@ export interface AvanzaStatement {
 
 /** Reads Avanza's kontobesked (PDF) for the ISK and its credit account; all or none. */
 export async function uploadAvanzaStatements(files: File[]): Promise<AvanzaStatement[]> {
+  return postFiles("/savings/avanza-statements", files);
+}
+/** What they hold, with nothing saved; `replaces`: one for the same account and start is there already. */
+export const previewAvanzaStatements = (files: File[]) => postFiles<(AvanzaStatement & { replaces: boolean })[]>("/savings/avanza-statements", files, { dryRun: "1" });
+
+// ---------- Filer ----------
+
+export type FileKind = "import" | "payslip" | "schedule" | "avanza" | "grocery" | "csv" | "unknown";
+
+async function postFiles<T>(path: string, files: File[], fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
   for (const f of files) form.append("files", f);
-  const res = await fetch("/api/savings/avanza-statements", { method: "POST", body: form });
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const res = await fetch(`/api${path}`, { method: "POST", body: form });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(body.error ?? `${res.status} ${res.statusText}`);
-  return body as AvanzaStatement[];
+  return body as T;
 }
+
+/** What each file is, in the order given: read from the contents, nothing saved. */
+export const identifyFiles = (files: File[]) => postFiles<{ kinds: FileKind[] }>("/files/identify", files).then((r) => r.kinds);
+
+export interface PayslipResult {
+  filename: string;
+  status: "new" | "exists" | "updated" | "error";
+  payDate?: string;
+  error?: string;
+  unknownCodes?: string[];
+  slip?: { workMonth: string | null; gross: number | null; net: number | null; hoursWorked: number | null };
+}
+/** Reads payslips; with dryRun what they say and which constants they would change. */
+export const uploadPayslips = (files: File[], dryRun = false) =>
+  postFiles<{ results: PayslipResult[]; changed: { month: string; changes: { field: string; from: number | null; to: number | null }[] }[] }>("/salary/payslips", files, dryRun ? { dryRun: "1" } : {});
 
 export interface SavingsOverview {
   categoryId: number | null;

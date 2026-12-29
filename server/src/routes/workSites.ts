@@ -37,7 +37,9 @@ export function workSiteRoutes(db: Db) {
         // Refused below.
       }
       if (!sites || typeof sites !== "object") throw new ScheduleError("Objekten saknas.");
-      return applySchedule(db, schedule, sites as ScheduleSites);
+      // The months whose hours in Lön are to follow the shifts ("2027-01,2027-02").
+      const hoursFor = typeof b.hoursFor === "string" ? b.hoursFor.split(",") : [];
+      return applySchedule(db, schedule, sites as ScheduleSites, hoursFor);
     }),
   );
 

@@ -33,6 +33,12 @@ describe("looksSwapped", () => {
     expect(looksSwapped(1_950, 2_200, 2_000)).toBe(false);
   });
 
+  it("without a known price asks about one no diesel has had", () => {
+    expect(looksSwapped(1_849, 5_820, null)).toBe(true);
+    expect(looksSwapped(5_820, 1_849, null)).toBe(false);
+    expect(looksSwapped(5_000, 5_000, null)).toBe(false);
+  });
+
   it("leaves an odd price alone when the litres would be an odder one", () => {
     expect(looksSwapped(5_000, 1_400, 2_000)).toBe(false);
   });

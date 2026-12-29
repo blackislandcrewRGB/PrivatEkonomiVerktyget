@@ -91,6 +91,7 @@ describe("Importer", () => {
       ]),
       "DELETE /imports": { removed: 0 },
       "GET /recurring-income/suggestions": [],
+      "POST /files/identify": { kinds: ["import", "import", "import"] },
       "POST /imports": {
         dryRun: true,
         accounts: [],
@@ -128,6 +129,7 @@ describe("Importer", () => {
       ]),
       "DELETE /imports": { removed: 0 },
       "GET /recurring-income/suggestions": [],
+      "POST /files/identify": { kinds: ["import"] },
       "POST /imports": {
         dryRun: true,
         accounts: [],

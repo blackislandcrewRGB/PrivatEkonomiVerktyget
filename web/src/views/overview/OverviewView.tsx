@@ -7,13 +7,12 @@ import { Tooltip } from "../../components/ui/tooltip";
 import { SHARE_OPTIONS, useShare } from "../../lib/share";
 import { HeaderActions } from "../../shell/PageHeader";
 import { openTransactions } from "../../shell/openTransactions";
-import { setSearch, useSearch, type ViewId } from "../../shell/routes";
+import { navigate, setSearch, useSearch, type ViewId } from "../../shell/routes";
 import { cn } from "../../lib/cn";
 import { GettingStarted } from "./GettingStarted";
 import { Cashflow } from "./cashflow/CashflowView";
 import { Situation } from "./situation/SituationView";
 import { Pension } from "./pension/PensionView";
-import { ManualData } from "./manual/ManualDataView";
 import { SituationCard } from "./SituationCard";
 import { MoneyCard } from "./MoneyCard";
 import { MonthRings } from "./MonthRings";
@@ -31,8 +30,8 @@ import { OverviewSkeleton } from "../skeletons";
  * doing, the next 14 days, balances, this month by category and the week
  * that went (the Sunday digest). The tab
  * Kassaflöde (?flik=kassaflode) looks 90 days ahead; Ekonomisk situation
- * (?flik=situation), Pension (?flik=pension) and Att fylla i
- * (?flik=att-fylla-i, what is typed in by hand) have tabs of their own.
+ * (?flik=situation) and Pension (?flik=pension) have tabs of their own.
+ * What is typed in by hand was a tab here too; it is the view Fyll i now.
  */
 export function OverviewView({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   const [data, setData] = useState<Overview | null>(null);
@@ -68,13 +67,21 @@ export function OverviewView({ onNavigate }: { onNavigate: (v: ViewId) => void }
     [load],
   );
 
-  // A tab id rather than a boolean: there are five of them now, and the
+  // A tab id rather than a boolean: there are four of them now, and the
   // overview itself is the one with no name in the address.
   const tab = new URLSearchParams(useSearch()).get("flik") ?? "";
-  const overview = tab !== "kassaflode" && tab !== "situation" && tab !== "pension" && tab !== "att-fylla-i";
+  const overview = tab !== "kassaflode" && tab !== "situation" && tab !== "pension";
+
+  // The old address of Fyll i, in bookmarks and earlier notices.
+  const search = useSearch();
+  useEffect(() => {
+    if (tab !== "att-fylla-i") return;
+    const status = new URLSearchParams(search).get("status");
+    navigate("fillin", { replace: true, search: status ? `?status=${status}` : "" });
+  }, [tab, search]);
 
   return (
-    <div className={tab === "att-fylla-i" ? "space-y-8" : "space-y-5"}>
+    <div className="space-y-5">
       <HeaderActions>
         {overview && <SegmentedControl label="Vems utgifter" options={SHARE_OPTIONS} value={share} onChange={setShare} size="sm" appearance="v2" />}
         <Tooltip content="Registrera en engångsinkomst eller -utgift">
@@ -90,7 +97,6 @@ export function OverviewView({ onNavigate }: { onNavigate: (v: ViewId) => void }
           { label: "Kassaflöde 90 dagar", search: "?flik=kassaflode", on: tab === "kassaflode" },
           { label: "Ekonomisk situation", search: "?flik=situation", on: tab === "situation" },
           { label: "Pension", search: "?flik=pension", on: tab === "pension" },
-          { label: "Att fylla i", search: "?flik=att-fylla-i", on: tab === "att-fylla-i" },
         ].map((t) => (
           <button
             key={t.label}
@@ -109,7 +115,6 @@ export function OverviewView({ onNavigate }: { onNavigate: (v: ViewId) => void }
       {tab === "kassaflode" && <Cashflow onNavigate={onNavigate} />}
       {tab === "situation" && <Situation onNavigate={onNavigate} />}
       {tab === "pension" && <Pension />}
-      {tab === "att-fylla-i" && <ManualData />}
       {overview && <GettingStarted onNavigate={onNavigate} />}
       {error && overview && <p className="rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm text-danger">{error}</p>}
       {!data && !error && overview && <OverviewSkeleton />}

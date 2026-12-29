@@ -2,6 +2,10 @@
 
 Det här är handboken: hur du importerar, vad varje vy visar och hur du gör månadsavstämningen. Kom igång första gången: [KOMIGANG.md](KOMIGANG.md). Hur man exporterar från olika banker: [BANKER.md](BANKER.md).
 
+## Fyll i
+
+**Fyll i** är det enda stället du behöver komma ihåg. Släpp vilken fil som helst överst: bankens filer, en faktura, en lönespec, arbetsschemat, Avanzas kontobesked, ett matkvitto eller deklarationskvittensen. Verktyget ser vad det är och visar det innan något sparas. Under släppytan står allt annat som behövs, efter när du gör det, med vilken fil eller siffra det är och var du hittar den. Siffran i menyn är det som är inaktuellt.
+
 ## Importera
 
 Under **Importer** kan du släppa in **flera filer på en gång**: Swedbank-CSV, Norwegian-XLSX och Norwegian-fakturor i valfri blandning. Banker utan egen import läses in som CSV med *Läs in en CSV från en annan bank* (se [Banker](BANKER.md)). Konton skapas under Inställningar › Konton och bankkopplingar, eller direkt vid en Swedbank-import ("+ Nytt konto").

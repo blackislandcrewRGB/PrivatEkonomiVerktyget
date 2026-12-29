@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getJson, type NetworthHistory } from "../../../api";
 import { Card } from "../../../components/Card";
 import { cn } from "../../../lib/cn";
-import { setSearch } from "../../../shell/routes";
+import { navigate } from "../../../shell/routes";
 import { kr } from "../format";
 
 /** '2026-08' -> 'aug'. */
@@ -108,7 +108,7 @@ export function HistoryCard() {
         <p className="rounded-inset bg-card-inset px-3.5 py-3 text-xs text-ink-2">
           {data.months.length === 0 && "Ingen månad är sparad än — den första sparas den sista i den här månaden. "}
           {data.missing && `${data.missing} `}
-          <button type="button" className="text-accent hover:underline" onClick={() => setSearch("?flik=att-fylla-i")}>
+          <button type="button" className="text-accent hover:underline" onClick={() => navigate("fillin")}>
             Lägg in månadsvärden
           </button>
         </p>

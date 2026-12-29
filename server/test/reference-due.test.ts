@@ -59,7 +59,7 @@ describe("Att fylla i", () => {
   it("lists the reference budget as a yearly file, soon from November and late in the new year", () => {
     const db = inUse();
     const row = (today: string) => manualData(db, today).find((i) => i.key === "reference_budget");
-    expect(row("2026-09-21")).toMatchObject({ status: "ok", asOf: "2026", input: "file", group: "Analys", link: { view: "analysis", search: "?flik=konsumentverket" } });
+    expect(row("2026-09-21")).toMatchObject({ status: "ok", asOf: "2026", input: "file", group: "En gång om året", link: { view: "analysis", search: "?flik=konsumentverket" } });
     expect(row("2026-11-20")).toMatchObject({ status: "soon", note: "2027 års siffror publiceras i mitten av november." });
     expect(row("2027-01-10")).toMatchObject({ status: "overdue", note: "2027 saknas — 2026 års används." });
   });

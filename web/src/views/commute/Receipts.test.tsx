@@ -133,7 +133,7 @@ describe("att lägga in ett kvitto", () => {
 
     // It adds up either way round, so the sum alone says nothing is wrong.
     expect(screen.getByText(/stämmer med banken/)).toBeInTheDocument();
-    expect(plain(screen.getByRole("status").textContent!)).toContain("Liter och literpris ser omkastade ut: 50,00 kr/l är långt från 20,50 kr/l, priset du lade in för 8 sep.");
+    expect(plain(screen.getByRole("status").textContent!)).toContain("Liter och literpris ser omkastade ut: 50,00 kr/l är långt från 20,50 kr/l, priset för 8 sep.");
     // A warning, not a refusal.
     expect(screen.getByRole("button", { name: "Spara" })).toBeEnabled();
 

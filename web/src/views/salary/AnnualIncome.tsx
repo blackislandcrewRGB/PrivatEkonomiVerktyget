@@ -72,7 +72,7 @@ export function AnnualIncome() {
               )}
             </>
           ) : change && "missing" in change ? (
-            <span className="text-ink-3">{change.missing} saknas: läs in deklarationskvittensen i Importer för att se förändringen</span>
+            <span className="text-ink-3">{change.missing} saknas: läs in deklarationskvittensen på Fyll i för att se förändringen</span>
           ) : null}
         </p>
       </div>

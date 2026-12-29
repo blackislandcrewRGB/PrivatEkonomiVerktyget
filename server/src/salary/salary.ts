@@ -161,6 +161,28 @@ export interface ImportResult {
   error?: string;
   /** Lönearter not in the model's list. */
   unknownCodes?: string[];
+  /** What it says, to look over before it is saved. */
+  slip?: Pick<ParsedPayslip, "workMonth" | "gross" | "net" | "hoursWorked">;
+}
+
+/** Reads a payslip (.htm or .pdf) without saving it; an error is said in `error`. */
+export async function readPayslip(filename: string, bytes: Uint8Array): Promise<{ filename: string; parsed: ParsedPayslip } | { filename: string; error: string }> {
+  const pdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
+  try {
+    return { filename, parsed: pdf ? await parsePayslipPdf(bytes) : parsePayslip(new TextDecoder().decode(bytes)) };
+  } catch (e) {
+    return { filename, error: e instanceof PayslipError ? e.message : "Kunde inte läsa filen som en lönespec." };
+  }
+}
+
+/** Saves the payslips read and works out the constants from them; an unreadable one is only reported. */
+export function storePayslips(db: Db, read: Awaited<ReturnType<typeof readPayslip>>[]) {
+  const results = read.map((r): ImportResult => {
+    if ("error" in r) return { filename: r.filename, status: "error", error: r.error };
+    const { workMonth, gross, net, hoursWorked } = r.parsed;
+    return { ...storePayslip(db, r.filename, r.parsed), slip: { workMonth, gross, net, hoursWorked } };
+  });
+  return { results, changed: deriveConstants(db) };
 }
 
 export function importPayslip(db: Db, filename: string, html: string): ImportResult {
@@ -169,17 +191,6 @@ export function importPayslip(db: Db, filename: string, html: string): ImportRes
     p = parsePayslip(html);
   } catch (e) {
     return { filename, status: "error", error: (e as Error).message };
-  }
-  return storePayslip(db, filename, p);
-}
-
-/** The payslip as the PDF the employer mails. */
-export async function importPayslipPdf(db: Db, filename: string, bytes: Uint8Array): Promise<ImportResult> {
-  let p;
-  try {
-    p = await parsePayslipPdf(bytes);
-  } catch (e) {
-    return { filename, status: "error", error: e instanceof PayslipError ? e.message : "Kunde inte läsa PDF:en som en lönespec." };
   }
   return storePayslip(db, filename, p);
 }

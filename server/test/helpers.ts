@@ -129,28 +129,33 @@ export function allSwedbankFiles() {
   return Object.values(SWEDBANK_FILES).map(sampleFile);
 }
 
-/**
- * A small one-page PDF that says "Kvitto", made here: for tests that need a PDF
- * and not any particular one. Offsets in the xref are counted, so readers that
- * check them (Quick Look for the thumbnail) take it.
- */
-export function tinyPdf(): Buffer {
+/** A one-page PDF around a content stream. Offsets in the xref are counted, so readers that check them take it. */
+function pdfOf(content: string, box: string, font: string): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 120] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    "<< /Length 40 >>\nstream\nBT /F1 18 Tf 40 55 Td (Kvitto) Tj ET\nendstream",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [${box}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
+    `<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}\nendstream`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`,
   ];
   let body = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((o, i) => {
-    offsets.push(Buffer.byteLength(body));
+    offsets.push(Buffer.byteLength(body, "latin1"));
     body += `${i + 1} 0 obj\n${o}\nendobj\n`;
   });
-  const xref = Buffer.byteLength(body);
+  const xref = Buffer.byteLength(body, "latin1");
   body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}`;
   body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(body, "latin1");
 }
 
+/** A small one-page PDF that says "Kvitto": for tests that need a PDF and not any particular one (Quick Look takes it for the thumbnail). */
+export const tinyPdf = (): Buffer => pdfOf("BT /F1 18 Tf 40 55 Td (Kvitto) Tj ET", "0 0 200 120", "Helvetica");
+
+/** A PDF with the given lines as text, each a list of cells: for what a reader does with a whole file sent over the API. */
+export function textPdf(lines: string[][]): Buffer {
+  const esc = (t: string) => t.replace(/[\\()]/g, "\\$&");
+  const ops = lines.flatMap((cells, row) => cells.map((t, col) => `BT /F1 8 Tf ${40 + col * 340} ${1000 - row * 16} Td (${esc(t)}) Tj ET`));
+  return pdfOf(ops.join("\n"), "0 0 2800 1040", "Helvetica");
+}

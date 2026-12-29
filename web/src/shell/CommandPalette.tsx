@@ -3,6 +3,7 @@ import {
   RefreshCw,
   ArrowRight,
   CalendarPlus,
+  ClipboardCheck,
   Eye,
   EyeOff,
   Inbox,
@@ -17,7 +18,7 @@ import {
   Upload,
   Wallet,
 } from "lucide-react";
-import { getJson, shortDate, syncSummary, type Account, type BankStatus, type Item, type ItemList, type Transaction } from "../api";
+import { getJson, shortDate, syncSummary, type Account, type BankStatus, type Item, type ItemList, type ManualDataItem, type Transaction } from "../api";
 import { usePrivacy } from "../privacy";
 import { setThemePreference } from "../lib/theme";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
@@ -27,6 +28,7 @@ import { Amount } from "../components/Amount";
 import { formatKr } from "../lib/format";
 import { CategoryChip } from "../components/CategoryChip";
 import { navigate, openSettings, useViews, viewKey } from "./routes";
+import { openFill } from "../views/fillin/open";
 import { openManualEntry } from "../views/overview/ManualEntry";
 import { requestIntent } from "./intents";
 import { openTransactions } from "./openTransactions";
@@ -35,7 +37,7 @@ import { notify } from "../components/Toast";
 
 interface PaletteItem {
   id: string;
-  group: "Gå till" | "Åtgärder";
+  group: "Gå till" | "Fyll i" | "Åtgärder";
   label: string;
   keywords?: string;
   icon: ReactNode;
@@ -73,6 +75,7 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [toFill, setToFill] = useState<ManualDataItem[]>([]);
   const [hits, setHits] = useState<{ q: string; rows: Transaction[]; count: number } | null>(null);
   const [things, setThings] = useState<{ q: string; items: Item[] } | null>(null);
   const { showPrivate, setShowPrivate } = usePrivacy();
@@ -84,6 +87,7 @@ export function CommandPalette({
     setHits(null);
     setThings(null);
     getJson<Account[]>("/accounts").then(setAccounts, () => {});
+    getJson<ManualDataItem[]>("/manual-data").then(setToFill, () => {});
   }, [open]);
 
   // Prylar by name or merchant, alongside the transactions.
@@ -119,14 +123,27 @@ export function CommandPalette({
   }, [query, open, showPrivate]);
 
   const close = () => onOpenChange(false);
+  // What can be filled in, found by its name or where it comes from; only when searching, or it would drown the rest.
+  const fills = useMemo<PaletteItem[]>(
+    () =>
+      toFill.map((i) => ({
+        id: `fill-${i.key}`,
+        group: "Fyll i" as const,
+        label: i.title,
+        keywords: `fyll i ${i.source}`,
+        icon: <ClipboardCheck />,
+        run: () => openFill(i),
+      })),
+    [toFill],
+  );
   const items = useMemo<PaletteItem[]>(
     () => [
-      ...views.map((v, i) => ({
+      ...views.map((v) => ({
         id: `view-${v.id}`,
         group: "Gå till" as const,
         label: v.label,
         icon: <v.icon />,
-        keys: viewKey(i) ? ["ctrl", viewKey(i)!] : undefined,
+        keys: viewKey(views, v.id) ? ["ctrl", viewKey(views, v.id)!] : undefined,
         run: () => navigate(v.id),
       })),
       {
@@ -141,7 +158,7 @@ export function CommandPalette({
         id: "import",
         group: "Åtgärder",
         label: "Importera fil",
-        keywords: "csv xlsx pdf faktura swedbank norwegian",
+        keywords: "läs in ladda upp släpp csv xlsx pdf faktura swedbank norwegian lönespec schema kontobesked kvitto deklaration",
         icon: <Upload />,
         run: () => {
           requestIntent({ kind: "imports.pickFile" });
@@ -205,12 +222,12 @@ export function CommandPalette({
       { id: "theme-system", group: "Åtgärder", label: "Tema: Följ systemet", icon: <Monitor />, run: () => setThemePreference("system") },
       { id: "sidebar", group: "Åtgärder", label: "Fäll ihop eller visa menyn", keywords: "sidomeny", icon: <PanelLeft />, keys: ["mod", "\\"], run: onToggleSidebar },
     ],
-    [accounts, showPrivate, setShowPrivate, onToggleSidebar],
+    [accounts, views, showPrivate, setShowPrivate, onToggleSidebar],
   );
 
   const q = query.trim();
-  const shown = q ? items.filter((i) => matchesQuery(`${i.label} ${i.keywords ?? ""}`, q)) : items;
-  const groups = (["Gå till", "Åtgärder"] as const).map((g) => [g, shown.filter((i) => i.group === g)] as const);
+  const shown = q ? [...items, ...fills].filter((i) => matchesQuery(`${i.label} ${i.keywords ?? ""}`, q)) : items;
+  const groups = (["Gå till", "Fyll i", "Åtgärder"] as const).map((g) => [g, shown.filter((i) => i.group === g)] as const);
   const txHits = hits && hits.q === q ? hits : null;
   const itemHits = things && things.q === q ? things.items : [];
 
