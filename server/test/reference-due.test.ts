@@ -5,7 +5,7 @@ import { manualData } from "../src/manualData/manualData.js";
 import { buildOverview } from "../src/overview/overview.js";
 import { expectedReferenceYear, referenceYearDue } from "../src/referenceBudget/due.js";
 import { setHousehold } from "../src/referenceBudget/household.js";
-import { freshDb } from "./helpers.js";
+import { freshDb, onlyReferenceYear } from "./helpers.js";
 
 /**
  * Konsumentverket's new figures come in the middle of November. From the
@@ -14,7 +14,7 @@ import { freshDb } from "./helpers.js";
  */
 
 const inUse = () => {
-  const db = freshDb();
+  const db = onlyReferenceYear(freshDb(), 2026);
   seed(db);
   setHousehold(db, { persons: [{ role: "me", ageGroup: "25-50", food: "food_home" }], excluded: [] });
   return db;
@@ -30,12 +30,20 @@ describe("the reference year that ought to be in", () => {
   });
 
   it("is only asked for once a household is set up", () => {
-    const db = freshDb();
+    const db = onlyReferenceYear(freshDb(), 2026);
     seed(db);
     expect(referenceYearDue(db, "2026-11-20")).toBeNull();
     setHousehold(db, { persons: [{ role: "me", ageGroup: "25-50", food: "food_home" }], excluded: [] });
     expect(referenceYearDue(db, "2026-11-20")).toEqual({ year: 2027, latest: 2026 });
     expect(referenceYearDue(db, "2026-11-14")).toBeNull();
+  });
+
+  it("is not asked for when it is already in", () => {
+    const db = freshDb();
+    seed(db);
+    setHousehold(db, { persons: [{ role: "me", ageGroup: "25-50", food: "food_home" }], excluded: [] });
+    expect(referenceYearDue(db, "2027-01-10")).toBeNull();
+    expect(task(db, "2027-01-10")).toBeUndefined();
   });
 });
 

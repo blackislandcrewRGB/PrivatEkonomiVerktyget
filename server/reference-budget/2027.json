@@ -1,0 +1,151 @@
+{
+  "year": 2027,
+  "source": {
+    "title": "Konsumentverket: Hushållskostnader 2027",
+    "url": "https://publikationer.konsumentverket.se/downloads/beraknade-hushallskostnader/2989/view"
+  },
+  "note": "Kronor per månad, riksgenomsnitt. Avläst ur PDF:en 2026-12-29. Boende, transport, tandvård utöver ett årligt besök, restaurang och café, semester och presenter ingår inte. Gäller en tvåa på cirka 60 kvm för två personer. Summaraderna lagras inte; de räknas fram ur posterna.",
+  "priceBaseNote": "Siffrorna är räknade upp med KPI och Konjunkturinstitutets prognos för det kommande året (Konsumentverkets underlagsrapport 2021:3, s. 20), alltså en prognos för årets prisnivå. KPI-justeringen utgår därför från årets KPI-snitt per grupp, så att säsongerna tar ut varandra. Ett fält priceBase (ÅÅÅÅ-MM) skulle i stället låsa basen till en månad.",
+  "ageGroups": [
+    { "key": "0", "label": "0 år" },
+    { "key": "1-3", "label": "1–3 år" },
+    { "key": "4-6", "label": "4–6 år" },
+    { "key": "7-10", "label": "7–10 år" },
+    { "key": "11-14", "label": "11–14 år" },
+    { "key": "15-17", "label": "15–17 år" },
+    { "key": "18-24", "label": "18–24 år" },
+    { "key": "25-50", "label": "25–50 år" },
+    { "key": "51-70", "label": "51–70 år" },
+    { "key": "71+", "label": "71+ år" }
+  ],
+  "householdSizes": [1, 2, 3, 4, 5, 6, 7],
+  "items": [
+    {
+      "key": "food_home",
+      "kpi": "01",
+      "scope": "individual",
+      "choice": "food",
+      "name": "Livsmedel, all mat lagas hemma",
+      "description": "Alla måltider lagas hemma, efter Konsumentverkets matsedel för fyra veckor: frukost, lunch, middag och två mellanmål.",
+      "amounts": { "0": 1050, "1-3": 1120, "4-6": 1730, "7-10": 2160, "11-14": 2680, "15-17": 3090, "18-24": 2870, "25-50": 2760, "51-70": 2530, "71+": 2480 }
+    },
+    {
+      "key": "food_home_no_weekday_lunch",
+      "kpi": "01",
+      "scope": "individual",
+      "choice": "food",
+      "name": "Livsmedel, utom lunch på vardagar",
+      "description": "Lunch fem dagar i veckan är borträknad; barnen äter i skolan. Uteluncherna läggs till själv.",
+      "amounts": { "0": 720, "1-3": 840, "4-6": 1340, "7-10": 1670, "11-14": 2070, "15-17": 2390, "18-24": 2220, "25-50": 2130, "51-70": 1950, "71+": 1920 }
+    },
+    {
+      "key": "clothing",
+      "kpi": "03",
+      "scope": "individual",
+      "name": "Kläder och skor",
+      "description": "Ett basbehov av kläder och skor till vardag, fritid och festligare tillfällen, med tillbehör som väska, klocka och paraply.",
+      "amounts": { "0": 1090, "1-3": 1070, "4-6": 1170, "7-10": 1150, "11-14": 1020, "15-17": 970, "18-24": 880, "25-50": 840, "51-70": 800, "71+": 730 }
+    },
+    {
+      "key": "leisure",
+      "kpi": "09",
+      "scope": "individual",
+      "name": "Fritid och lek",
+      "description": "Vanliga fritidsaktiviteter, leksaker, böcker, cykel, föreningsavgift med mera.",
+      "amounts": { "0": 130, "1-3": 240, "4-6": 420, "7-10": 470, "11-14": 410, "15-17": 530, "18-24": 640, "25-50": 620, "51-70": 610, "71+": 570 }
+    },
+    {
+      "key": "mobile_phone",
+      "kpi": "08.1",
+      "scope": "individual",
+      "name": "Mobiltelefon",
+      "description": "Kostnaden för själva telefonen. Gäller barn från 8 år.",
+      "amounts": { "7-10": 80, "11-14": 80, "15-17": 140, "18-24": 140, "25-50": 140, "51-70": 110, "71+": 110 }
+    },
+    {
+      "key": "hygiene",
+      "kpi": "13.1",
+      "scope": "individual",
+      "name": "Personlig hygien",
+      "description": "Tvål, tandkräm, blöjor, hårklippning med mera, och ett årligt tandläkarbesök (undersökning) för vuxna.",
+      "amounts": { "0": 530, "1-3": 690, "4-6": 180, "7-10": 180, "11-14": 400, "15-17": 610, "18-24": 630, "25-50": 650, "51-70": 630, "71+": 570 }
+    },
+    {
+      "key": "child_insurance",
+      "kpi": "12.1",
+      "scope": "individual",
+      "name": "Barn- och ungdomsförsäkring",
+      "description": "Sjuk- och olycksfallsförsäkring för barn och ungdomar, som också omfattar fritiden.",
+      "amounts": { "0": 240, "1-3": 240, "4-6": 240, "7-10": 240, "11-14": 240, "15-17": 240 }
+    },
+    {
+      "key": "child_equipment",
+      "kpi": "05",
+      "scope": "individual",
+      "name": "Övrig barnutrustning",
+      "description": "Barnvagn, barnsäng med tillbehör, skötbord, bilbarnstol med mera.",
+      "amounts": { "0": 1040, "1-3": 580, "4-6": 20, "7-10": 20 }
+    },
+    {
+      "key": "consumables",
+      "kpi": "05.6",
+      "scope": "household",
+      "name": "Förbrukningsvaror",
+      "description": "Dagligvaror för vård och skötsel av hemmet: tvätt- och rengöringsmedel, toalett- och hushållspapper med mera.",
+      "amounts": { "1": 210, "2": 310, "3": 470, "4": 570, "5": 700, "6": 800, "7": 910 }
+    },
+    {
+      "key": "home_equipment",
+      "kpi": "05",
+      "scope": "household",
+      "name": "Hemutrustning",
+      "description": "Möbler, husgeråd, tv, dator, surfplatta med mera. Vitvaror som disk- och tvättmaskin ingår inte.",
+      "amounts": { "1": 930, "2": 1040, "3": 1320, "4": 1580, "5": 1800, "6": 1970, "7": 2070 }
+    },
+    {
+      "key": "internet_mobile_subscription",
+      "kpi": "08.3",
+      "scope": "household",
+      "name": "Internet- och mobilabonnemang",
+      "description": "Bredband och mobilabonnemang (familjeabonnemang).",
+      "amounts": { "1": 1010, "2": 1240, "3": 1470, "4": 1710, "5": 1940, "6": 2170, "7": 2410 }
+    },
+    {
+      "key": "other_media",
+      "kpi": "09.6",
+      "scope": "household",
+      "name": "Övriga medietjänster",
+      "description": "Dagstidning (e-tidning), dataspel och streamingtjänster för film, serier och musik.",
+      "amounts": { "1": 730, "2": 780, "3": 830, "4": 830, "5": 830, "6": 830, "7": 980 }
+    },
+    {
+      "key": "household_electricity",
+      "kpi": "04.5",
+      "scope": "household",
+      "name": "Hushållsel",
+      "description": "Hushållsel i lägenhet, till exempel belysning och el till annan elektrisk utrustning.",
+      "amounts": { "1": 500, "2": 660, "3": 880, "4": 1090, "5": 1270, "6": 1440, "7": 1610 }
+    },
+    {
+      "key": "water_sewage",
+      "kpi": "04.4",
+      "scope": "household",
+      "name": "Vatten och avlopp",
+      "description": "För personlig hygien, wc, matlagning med mera.",
+      "amounts": { "1": 230, "2": 460, "3": 690, "4": 930, "5": 1140, "6": 1380, "7": 1610 }
+    },
+    {
+      "key": "home_insurance",
+      "kpi": "12.1",
+      "scope": "household",
+      "name": "Hemförsäkring",
+      "description": "Hemförsäkring för lägenhet, med rättsskydd, reseförsäkring, ansvarsförsäkring och allrisk.",
+      "amounts": { "1": 150, "2": 170, "3": 210, "4": 260, "5": 300, "6": 350, "7": 390 }
+    }
+  ],
+  "adjustments": [
+    { "item": "internet_mobile_subscription", "condition": "child_under_8", "amount": -229, "note": "För hushåll med barn under 8 år." },
+    { "item": "hygiene", "condition": "age_18_19", "amount": -45, "note": "För 18–19-åringar, som har fri tandvård." },
+    { "item": "hygiene", "condition": "age_over_65", "amount": -25, "note": "För personer över 65 år, som har en högre bidragsnivå." }
+  ]
+}

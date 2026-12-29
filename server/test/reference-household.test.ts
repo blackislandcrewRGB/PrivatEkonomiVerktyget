@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { referenceBudgetAdjustments, referenceBudgetAmounts, referenceBudgetItems, referenceBudgetYears } from "../src/db/schema.js";
 import { HouseholdError, getHousehold, householdOptions, personName, setHousehold, type ReferenceHousehold } from "../src/referenceBudget/household.js";
-import { freshDb } from "./helpers.js";
+import { freshDb, onlyReferenceYear } from "./helpers.js";
 
 /**
  * Hushållet som referensbudgeten räknas för. What matters is what is
@@ -19,7 +19,7 @@ const OURS: ReferenceHousehold = {
 };
 
 const refused = (input: unknown) => {
-  const db = freshDb();
+  const db = onlyReferenceYear(freshDb(), 2026);
   try {
     setHousehold(db, input);
   } catch (e) {
@@ -36,7 +36,7 @@ describe("the reference household", () => {
   });
 
   it("offers the latest year's age groups, food variants and items", () => {
-    const o = householdOptions(freshDb())!;
+    const o = householdOptions(onlyReferenceYear(freshDb(), 2026))!;
     expect(o.year).toBe(2026);
     expect(o.ageGroups.map((g) => g.key)).toContain("25-50");
     expect(o.food).toEqual([
@@ -93,7 +93,7 @@ describe("the reference household", () => {
   });
 
   it("is read and saved at /api/reference-budget/household", async () => {
-    const app = createApp(freshDb(), { databasePath: ":memory:" });
+    const app = createApp(onlyReferenceYear(freshDb(), 2026), { databasePath: ":memory:" });
     const before = await (await app.request("/api/reference-budget/household")).json();
     expect(before).toMatchObject({ household: null, options: { year: 2026 }, partnerName: "partnern" });
     const put = (body: unknown) => app.request("/api/reference-budget/household", { method: "PUT", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });

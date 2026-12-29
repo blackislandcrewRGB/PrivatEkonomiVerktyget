@@ -181,3 +181,14 @@ export function taxReturnsSummary(list: TaxReturn[]): Summary {
   const sent = latest.submittedAt ? ` · ${latest.incomeYear} skickad ${Number(latest.submittedAt.slice(8, 10))}/${Number(latest.submittedAt.slice(5, 7))} ${latest.submittedAt.slice(0, 4)}` : "";
   return { summary: `${years.length} inkomstår, ${span}${sent}`, hint };
 }
+
+/**
+ * The year whose tax table the button fetches: this year's, and in December,
+ * once that one is in, the next year's. Skatteverket publishes it then, and
+ * the salary paid in January needs it.
+ */
+export function taxYearToFetch(o: Pick<SalaryOverview, "today" | "taxYears"> & { settings: Pick<SalaryOverview["settings"], "taxYear"> }): number {
+  if (o.settings.taxYear !== null) return o.settings.taxYear;
+  const year = Number(o.today.slice(0, 4));
+  return o.today.slice(5, 7) === "12" && o.taxYears.includes(year) ? year + 1 : year;
+}

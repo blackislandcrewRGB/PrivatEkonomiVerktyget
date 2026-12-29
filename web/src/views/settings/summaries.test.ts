@@ -17,6 +17,7 @@ import {
   referenceSummary,
   salarySummary,
   sitesSummary,
+  taxYearToFetch,
 } from "./summaries";
 
 const plain = (s: string) => s.replace(/\s/g, " ");
@@ -109,6 +110,19 @@ describe("the compact sections' sentences", () => {
     const s = salarySummary(o);
     expect(s.summary).toBe("Konstanter från 9 specar · april, maj och juni 2026 · tabell 32");
     expect(plain(s.hint)).toBe("månadslön 26 500 · mertid 192,07 · semestertimlön 253,38 · modellen stämmer på öret för 4 av 5 månadsspecar");
+  });
+});
+
+describe("which year's tax table the button fetches", () => {
+  it.each([
+    ["2026-12-05", [2026], null, 2027],
+    ["2026-12-05", [2027, 2026], null, 2027],
+    ["2026-12-05", [2025], null, 2026],
+    ["2026-11-30", [2026], null, 2026],
+    ["2027-01-02", [2026], null, 2027],
+    ["2026-12-05", [2026], 2025, 2025],
+  ])("%s with %j stored, set to %s: %i", (today, taxYears, taxYear, year) => {
+    expect(taxYearToFetch({ today, taxYears, settings: { taxYear } })).toBe(year);
   });
 });
 

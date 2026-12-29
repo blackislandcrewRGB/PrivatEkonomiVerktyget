@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ne } from "drizzle-orm";
 import { openDb, runMigrations, type Db } from "../src/db/client.js";
+import { referenceBudgetAdjustments, referenceBudgetAmounts, referenceBudgetItems, referenceBudgetYears } from "../src/db/schema.js";
 import { seed } from "../src/db/seed.js";
 import { seedExampleHousehold } from "../src/db/exampleHousehold.js";
 
@@ -12,6 +14,16 @@ export function freshDb(opts: { seeded?: boolean } = {}): Db {
     seed(db);
     seedExampleHousehold(db);
   }
+  return db;
+}
+
+/**
+ * Leaves only one reference year loaded. A new database gets every file in
+ * server/reference-budget, so a test about a missing year has to say which
+ * one there is, or it breaks when the next year is added.
+ */
+export function onlyReferenceYear(db: Db, year: number): Db {
+  for (const t of [referenceBudgetAdjustments, referenceBudgetAmounts, referenceBudgetItems, referenceBudgetYears]) db.delete(t).where(ne(t.year, year)).run();
   return db;
 }
 

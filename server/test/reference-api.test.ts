@@ -4,7 +4,7 @@ import { transactions } from "../src/db/schema.js";
 import { getCategoryPathMap, seed } from "../src/db/seed.js";
 import { setHousehold } from "../src/referenceBudget/household.js";
 import { referenceBudgetAdjustments, referenceBudgetAmounts, referenceBudgetItems, referenceBudgetYears } from "../src/db/schema.js";
-import { freshDb } from "./helpers.js";
+import { freshDb, onlyReferenceYear } from "./helpers.js";
 
 /**
  * GET /api/reference-budget/comparison: the comparison as the view gets it,
@@ -70,7 +70,9 @@ describe("GET /api/reference-budget/comparison", () => {
   });
 
   it("says which year it used when the period's own is missing", async () => {
-    const { body } = await get(app().app, "?today=2027-02-10");
+    const { db, app: a } = app();
+    onlyReferenceYear(db, 2026);
+    const { body } = await get(a, "?today=2027-02-10");
     expect(body.comparison).toMatchObject({ year: 2026, fallback: { wanted: 2027, direction: "earlier" } });
   });
 });

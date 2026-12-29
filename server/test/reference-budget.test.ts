@@ -28,6 +28,7 @@ const AGE_GROUPS = ["0", "1-3", "4-6", "7-10", "11-14", "15-17", "18-24", "25-50
  */
 const PUBLISHED_TOTALS: Record<number, { individual: number[]; household: number[] }> = {
   2026: { individual: [2920, 2730, 2000, 2090, 2070, 2390, 2200, 2140, 2070, 1940], household: [3530, 4390, 5500, 6530, 7510, 8410, 9330] },
+  2027: { individual: [3030, 2820, 2030, 2140, 2150, 2490, 2290, 2250, 2150, 1980], household: [3760, 4660, 5870, 6970, 7980, 8940, 9980] },
 };
 const YEAR_FILES = fs.readdirSync(REFERENCE_BUDGET_DIR).filter((f) => /^\d{4}\.json$/.test(f));
 
@@ -99,14 +100,14 @@ describe("the year files", () => {
     // An empty cell is no row, not a zero.
     expect(amount(db, 2026, "mobile_phone", "0")).toBeUndefined();
     expect(amount(db, 2026, "child_equipment", "25-50")).toBeUndefined();
-    const food = db.select().from(referenceBudgetItems).where(eq(referenceBudgetItems.choice, "food")).all();
+    const food = db.select().from(referenceBudgetItems).where(and(eq(referenceBudgetItems.year, 2026), eq(referenceBudgetItems.choice, "food"))).all();
     expect(food.map((f) => f.key).sort()).toEqual(["food_home", "food_home_no_weekday_lunch"]);
-    expect(db.select().from(referenceBudgetAdjustments).all().map((a) => [a.itemKey, a.condition, a.amountOre])).toEqual([
-      ["internet_mobile_subscription", "child_under_8", -22_900],
+    expect(db.select().from(referenceBudgetAdjustments).where(eq(referenceBudgetAdjustments.year, 2026)).all().map((a) => [a.itemKey, a.condition, a.amountOre]).sort()).toEqual([
       ["hygiene", "age_18_19", -3_500],
       ["hygiene", "age_over_65", -2_500],
+      ["internet_mobile_subscription", "child_under_8", -22_900],
     ]);
-    const year = db.select().from(referenceBudgetYears).get()!;
+    const year = db.select().from(referenceBudgetYears).where(eq(referenceBudgetYears.year, 2026)).get()!;
     expect(JSON.parse(year.ageGroups).map((g: { key: string }) => g.key)).toEqual(AGE_GROUPS);
     expect(JSON.parse(year.householdSizes)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(year.sourceUrl).toContain("kostnadsberakningar-hushallskostnader-2026");

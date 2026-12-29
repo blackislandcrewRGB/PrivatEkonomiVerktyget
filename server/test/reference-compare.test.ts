@@ -6,7 +6,7 @@ import { EXAMPLE_CONTACTS } from "../src/db/exampleHousehold.js";
 import { average, compare, difference, loadYear, pickYear, referenceLines, windowOf, type Comparison } from "../src/referenceBudget/compare.js";
 import { setHousehold, type ReferenceHousehold } from "../src/referenceBudget/household.js";
 import { applyDefaultMapping } from "../src/referenceBudget/mapping.js";
-import { freshDb } from "./helpers.js";
+import { freshDb, onlyReferenceYear } from "./helpers.js";
 
 /**
  * Jämfört med Konsumentverket: the reference for a household, the rolling
@@ -262,11 +262,20 @@ describe("compare", () => {
   });
 
   it("uses the latest earlier year when the period's own is missing, and says so", () => {
-    const db = setup();
+    const db = onlyReferenceYear(setup(), 2026);
     const c = run(db, "mine", "2027-03");
     expect(c.year).toBe(2026);
     expect(c.fallback).toEqual({ wanted: 2027, direction: "earlier" });
     expect(run(db, "mine").fallback).toBeNull();
+  });
+
+  it("compares each period with its own year when both are loaded", () => {
+    const db = setup();
+    expect(run(db, "mine")).toMatchObject({ year: 2026, fallback: null });
+    expect(run(db, "mine", "2026-12")).toMatchObject({ year: 2026, fallback: null });
+    const c = run(db, "mine", "2027-03");
+    expect(c).toMatchObject({ year: 2027, fallback: null });
+    expect(item(c, "clothing").referenceOre).toBe(84_000);
   });
 
   it("names the persons and what is left out", () => {

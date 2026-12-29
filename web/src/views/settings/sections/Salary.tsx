@@ -8,7 +8,7 @@ import { formatShift } from "../../../lib/shiftTime";
 import { CompactRow } from "../compact";
 import { Agreement } from "./Agreement";
 import { TaxRules } from "./TaxRules";
-import { salarySummary } from "../summaries";
+import { salarySummary, taxYearToFetch } from "../summaries";
 import { BUTTON } from "../ui";
 import { useReportBadge } from "../badges";
 import type { SectionProps } from "./types";
@@ -72,7 +72,7 @@ export function SalarySection({ open, onToggle, match, sites, onSites }: Section
   const fetchTable = async () => {
     setBusy(true);
     try {
-      const year = data.settings.taxYear ?? Number(data.today.slice(0, 4));
+      const year = taxYearToFetch(data);
       const r = await sendJson<{ rows: number }>("POST", "/salary/tax-table", { year });
       notify({ text: `Tabell ${data.settings.taxTable} för ${year} hämtad (${r.rows} rader).` });
       load();
@@ -248,7 +248,7 @@ export function SalarySection({ open, onToggle, match, sites, onSites }: Section
             </p>
           </div>
           <Button size="sm" variant="secondary" onClick={fetchTable} disabled={busy}>
-            <Download /> Hämta tabell {s.taxYear ?? Number(data.today.slice(0, 4))}
+            <Download /> Hämta tabell {taxYearToFetch(data)}
           </Button>
         </div>
 
