@@ -37,16 +37,17 @@ export function listSickDays(db: Db): SickDay[] {
   return db.select().from(sickDays).orderBy(asc(sickDays.date)).all();
 }
 
-/** Sets the hours sick on a date (quarters of an hour, up to 24); null takes the day away. */
+/** Sets the hours sick on a date (up to 24, to a hundredth: a shift of 7:40 is 7,67); null takes the day away. */
 export function setSickDay(db: Db, date: string, hours: number | null): void {
   if (!isIsoDate(date)) throw new SickError("Datum ska vara ÅÅÅÅ-MM-DD.");
   if (hours === null) {
     db.delete(sickDays).where(eq(sickDays.date, date)).run();
     return;
   }
-  if (typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0 || hours > 24 || Math.round(hours * 4) !== hours * 4) {
-    throw new SickError("Sjuktimmarna ska vara mellan 0,25 och 24, i kvartar.");
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours < 0.01 || hours > 24) {
+    throw new SickError("Sjuktimmarna ska vara mellan 0,01 och 24.");
   }
+  hours = Math.round(hours * 100) / 100;
   db.insert(sickDays).values({ date, hours }).onConflictDoUpdate({ target: sickDays.date, set: { hours } }).run();
 }
 
@@ -98,10 +99,11 @@ export function sickOf(db: Db, month: string): SickMonth {
  * The sick hours added to the hours a month's shifts give. The shifts in
  * Pendling are the days driven, so a sick day is not among them, except a
  * day with a few hours off that was driven. With days marked there: the sick
- * days not marked are added. Without: a whole day (a shift's hours or more)
- * is added, a part day is in its shift.
+ * days not marked are added. Without: a whole day (a shift's hours or more, give
+ * or take the rounding to a hundredth) is added, a part day is in its shift.
+ * A month with no shifts at all (`shifts` 0) has none for it to be in.
  */
-export function sickShiftExtra(days: SickDay[], marked: string[], shiftHours: number): number {
-  const off = marked.length ? days.filter((d) => !marked.includes(d.date)) : days.filter((d) => d.hours >= shiftHours);
+export function sickShiftExtra(days: SickDay[], marked: string[], shiftHours: number, shifts: number | null = null): number {
+  const off = marked.length || shifts === 0 ? days.filter((d) => !marked.includes(d.date)) : days.filter((d) => d.hours >= shiftHours - 1 / 60);
   return off.reduce((a, d) => a + d.hours, 0);
 }

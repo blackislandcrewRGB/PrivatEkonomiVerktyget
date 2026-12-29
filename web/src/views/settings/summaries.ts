@@ -11,8 +11,10 @@ import type {
   ReferenceHouseholdResponse,
   SalaryOverview,
   TaxReturn,
+  WorkSite,
 } from "../../api";
 import { formatKr } from "../../lib/format";
+import { formatShift } from "../../lib/shiftTime";
 
 /**
  * The compact sections' sentences: what each is set to now (13 px) and what
@@ -111,6 +113,13 @@ export function incomeSummary(incomes: RecurringIncome[], suggestions: IncomeSug
   return {
     summary,
     hint: s ? `förslag: ${s.name} ${kr(s.amount)} den ${s.dayOfMonth}:e (${s.matchPattern}) · Lägg till` : first ? "importerade rader kopplas hit inom ±5 dagar" : "de föreslås efter en import med lön",
+  };
+}
+
+export function sitesSummary(sites: WorkSite[]): Summary {
+  return {
+    summary: sites.map((s) => `${s.name} ${formatShift(s.shiftMinutes)}, ${dec(s.kmPerShift)} km`).join(" · "),
+    hint: "passtiden ger timmarna i Lön, sträckan körningen i Pendling & bränsle",
   };
 }
 

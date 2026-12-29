@@ -64,24 +64,28 @@ const DATA: FuelOverview = {
   },
 };
 
+const SITES = [{ id: 1, name: "Ordinarie", code: null, color: "blue", shiftMinutes: 480, kmPerShift: 40, isDefault: true }];
+
 const ROUTES = {
-  "GET /fuel/shift-days": { days: ["2026-10-01"] },
+  "GET /work-sites": SITES,
+  "GET /fuel/shift-days": { days: [{ date: "2026-10-01", siteId: 1, minutes: 480, km: 40 }] },
   "GET /fuel/fills": { fills: [], missing: [] },
   "GET /fuel/deduction": { settings: { ratePerMil: 2500, thresholds: { "2026": 1500000 }, marginalTax: 0.32 }, oneWayKm: 20, conditions: { minOneWayKm: 5, minTimeSavedHours: 2 }, years: [] },
   "PUT /fuel/shifts": {},
-  "PUT /fuel/shift-days": { days: ["2026-10-01", "2026-10-02"], shifts: 2 },
+  "PUT /fuel/shift-days": { days: [{ date: "2026-10-01", siteId: 1, minutes: 480, km: 40 }, { date: "2026-10-02", siteId: 1, minutes: 480, km: 40 }], shifts: 2 },
   "PUT /fuel/settings": {},
 };
 
 let fetchMock: ReturnType<typeof mockApi>;
 beforeEach(() => {
   fetchMock = mockApi({
-    "GET /fuel/shift-days": { days: ["2026-10-01"] },
+    "GET /work-sites": SITES,
+    "GET /fuel/shift-days": { days: [{ date: "2026-10-01", siteId: 1, minutes: 480, km: 40 }] },
     "GET /fuel/fills": { fills: [], missing: [] },
     "GET /fuel": DATA,
     "GET /fuel/deduction": { settings: { ratePerMil: 2500, thresholds: { "2026": 1500000 }, marginalTax: 0.32 }, oneWayKm: 20, conditions: { minOneWayKm: 5, minTimeSavedHours: 2 }, years: [] },
     "PUT /fuel/shifts": {},
-    "PUT /fuel/shift-days": { days: ["2026-10-01", "2026-10-02"], shifts: 2 },
+    "PUT /fuel/shift-days": { days: [{ date: "2026-10-01", siteId: 1, minutes: 480, km: 40 }, { date: "2026-10-02", siteId: 1, minutes: 480, km: 40 }], shifts: 2 },
     "PUT /fuel/settings": {},
   });
 });

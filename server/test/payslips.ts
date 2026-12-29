@@ -1,3 +1,4 @@
+import { defaultSite, updateSite } from "../src/work/sites.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "../src/db/client.js";
@@ -35,5 +36,7 @@ export const EXAMPLE_AGREEMENT = {
  * is read off the payslips.
  */
 export function pinSalarySettings(db: Db) {
-  setSetting(db, "salary_settings", { payDay: 25, fullTimeHours: 165.6, taxTable: 32, taxColumn: 1, taxYear: null, shiftHours: 10.5, vacationSave: {}, ...EXAMPLE_AGREEMENT });
+  setSetting(db, "salary_settings", { payDay: 25, fullTimeHours: 165.6, taxTable: 32, taxColumn: 1, taxYear: null, vacationSave: {}, ...EXAMPLE_AGREEMENT });
+  // The shift length is the ordinary place's.
+  updateSite(db, defaultSite(db).id, { shiftMinutes: 630 });
 }

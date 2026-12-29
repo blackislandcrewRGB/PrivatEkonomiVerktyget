@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { Search } from "lucide-react";
-import { getJson, type Account, type Contact, type Health, type IncomeSuggestion, type RecurringIncome, type Settings } from "../../api";
+import { getJson, type Account, type Contact, type Health, type IncomeSuggestion, type RecurringIncome, type Settings, type WorkSite } from "../../api";
 import { HeaderActions } from "../../shell/PageHeader";
 import { Accounts } from "./Accounts";
 import { Appearance } from "./Appearance";
@@ -25,12 +25,13 @@ import { PensionSection } from "./sections/Pension";
 import { PricesSection } from "./sections/Prices";
 import { ReferenceSection } from "./sections/Reference";
 import { SalarySection } from "./sections/Salary";
+import { SitesSection } from "./sections/Sites";
 import { TaxReturnsSection } from "./sections/TaxReturns";
 
 /**
  * Inställningar (Design v2): a section nav on the left (kept in the address,
  * #vakt) and the sections on the right in the nav's order. Utseende, Konton
- * och bankkopplingar, Vakt and Data are cards of their own; the twelve others
+ * och bankkopplingar, Vakt and Data are cards of their own; the others
  * are rows in one card, each what it is set to in a sentence, folded out in
  * place with a click (?oppen=bil). The search in the header narrows the
  * sections and their rows to what matches by label and explanation.
@@ -43,6 +44,7 @@ export function SettingsView() {
   const [ownName, setOwnName] = useState<string | null>(null);
   const [partnerName, setPartnerName] = useState("partnern");
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [sites, setSites] = useState<WorkSite[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
   const [backups, setBackups] = useState<Backups | null>(null);
   const [q, setQ] = useState("");
@@ -52,6 +54,13 @@ export function SettingsView() {
   const needle = fold(q.trim());
   const match = useCallback((...texts: string[]) => !needle || texts.some((t) => fold(t).includes(needle)), [needle]);
   const section = (id: string) => ({ open: open.has(id), onToggle: () => toggle(id), match });
+  // From Bil and Lön, which show the ordinary place's distance and shift length: folded out, in view.
+  const toSites = () => {
+    setQ("");
+    if (!open.has("objekt")) toggle("objekt");
+    // Once the search, if there was one, has let it back.
+    window.setTimeout(() => go("objekt"));
+  };
   // Which sections are on the page after the search (each decides for itself, with its own data).
   const [shown, setShown] = useState<Set<SectionId> | null>(null);
   useLayoutEffect(() => {
@@ -63,6 +72,11 @@ export function SettingsView() {
   const [reported, setReported] = useState<Partial<Record<SectionId, number>>>({});
   const report = useCallback((id: SectionId, n: number) => setReported((b) => (b[id] === n ? b : { ...b, [id]: n })), []);
   const badges = { ...reported, inkomster: suggestions.length, data: backupStale(backups) ? 1 : 0 };
+
+  const loadSites = useCallback(() => {
+    getJson<WorkSite[]>("/work-sites").then(setSites, () => setSites([]));
+  }, []);
+  useEffect(loadSites, [loadSites]);
 
   const reload = useCallback(() => {
     getJson<Account[]>("/accounts").then(setAccounts);
@@ -113,8 +127,9 @@ export function SettingsView() {
           <PricesSection {...section("priser")} />
           <DigestSection {...section("veckodigest")} />
           <IncomeSection {...section("inkomster")} incomes={incomes} suggestions={suggestions} accounts={accounts} onChanged={reload} />
-          <CarSection {...section("bil")} />
-          <SalarySection {...section("lon")} />
+          <SitesSection {...section("objekt")} sites={sites} onChanged={loadSites} />
+          <CarSection {...section("bil")} sites={sites} onSites={toSites} />
+          <SalarySection {...section("lon")} sites={sites} onSites={toSites} />
           <TaxReturnsSection {...section("deklaration")} />
           <PartnerSection {...section("partner")} numbers={numbers} setNumbers={setNumbers} ownName={ownName} setOwnName={setOwnName} partnerName={partnerName} contacts={contacts} />
           <ContactsSection {...section("kontakter")} contacts={contacts} onChanged={reload} />

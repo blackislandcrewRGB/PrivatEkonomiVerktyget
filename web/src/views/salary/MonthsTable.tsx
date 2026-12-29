@@ -169,6 +169,19 @@ function Actions({ month, onEdit, onRemove, className }: { month: string; onEdit
   );
 }
 
+/** The payslip's hours worked against the month's here: a place with the wrong shift length shows as a difference. */
+function SlipHours({ slip }: { slip: NonNullable<SalaryMonth["slip"]> }) {
+  const diff = Math.round((slip.worked - slip.hours) * 100) / 100;
+  // A shift of 7:40 is 7,67 on the payslip: a few hundredths are rounding.
+  const same = Math.abs(diff) <= 0.05;
+  return (
+    <p className={cn("text-[12px] tabular-nums", same ? "text-ink-2" : "text-caution-text")} data-testid="slip-hours">
+      Arbetade timmar: specen {h(slip.hours)}, här {h(slip.worked)}
+      {same ? " · stämmer" : ` · skiljer ${h(Math.abs(diff))} tim, kontrollera passens objekt och passtid`}
+    </p>
+  );
+}
+
 /** The folded-out month: the net with how the gross is made up, beside the payslip. */
 function Detail({ m, compact, onEdit, onRemove }: { m: SalaryMonth; compact: boolean; onEdit: () => void; onRemove: () => void }) {
   const f = m.forecast;
@@ -206,6 +219,7 @@ function Detail({ m, compact, onEdit, onRemove }: { m: SalaryMonth; compact: boo
             </p>
           </div>
         )}
+        {m.slip && <SlipHours slip={m.slip} />}
         <QuarterOvertime t={f.thresholds} />
         {actions}
       </div>

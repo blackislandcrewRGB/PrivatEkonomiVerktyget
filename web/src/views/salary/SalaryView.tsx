@@ -40,9 +40,9 @@ export function SalaryView() {
     load();
   }, [load]);
 
-  const shifts = info?.shifts[draft.month] ?? null;
-  const shiftHours = info?.settings.shiftHours ?? 10.5;
-  const fromShifts = shifts === null ? null : Math.round((shifts * shiftHours + (info?.sickShiftExtra[draft.month] ?? 0)) * 100) / 100;
+  // Each shift at its own length (its place's, or the schedule's).
+  const work = info?.work[draft.month];
+  const fromShifts = work ? Math.round((work.minutes / 60 + (info?.sickShiftExtra[draft.month] ?? 0)) * 100) / 100 : null;
   // With the days marked in Pendling: the overtime per shift/week from them.
   const days = info?.overtimeFromDays[draft.month] ?? null;
   const next = info && months ? nextPayMonth(months, info.today, info.settings.lagMonths, info.settings.payDay) : null;

@@ -29,6 +29,8 @@ import { fetchTaxTable, storedTaxYears, taxCurve } from "../salary/tax.js";
 import { salaryActuals } from "../overview/overview.js";
 import { usualSalary } from "../recurring/estimates.js";
 import { shiftsByMonth } from "../fuel/fuel.js";
+import { workByMonth } from "../work/shifts.js";
+import { listSites } from "../work/sites.js";
 import { scheduleDeadlines, setScheduleReceived } from "../salary/schedule.js";
 import { listSickDays, setSickDay, sickPeriods } from "../salary/sick.js";
 import { isIsoDate } from "../import/text.js";
@@ -65,6 +67,9 @@ export function salaryRoutes(db: Db) {
       },
       backtest: backtest(db),
       shifts: Object.fromEntries(shiftsByMonth(db)),
+      // What those shifts add up to, each at its own length: the hours, and how many of which length where.
+      work: Object.fromEntries(workByMonth(db)),
+      sites: listSites(db),
       // The overtime per shift/week each month's marked days give (for months with days).
       overtimeFromDays: overtimeByMonth(db),
       // Sick leave entered (Lön › Sjuk), and the periods it makes up: a karensavdrag per period.

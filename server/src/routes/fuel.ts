@@ -99,11 +99,11 @@ export function fuelRoutes(db: Db) {
 
   app.get("/shift-days/:month", (c) => c.json({ days: shiftDays(db, c.req.param("month")) }));
 
-  /** { on: true | false }: marks a day worked; the month's count follows. */
+  /** { on: true | false, siteId?, minutes? }: marks a day worked, where and how long; the month's count follows. */
   app.put("/shift-days/:date", async (c) =>
     guard(async () => {
-      const b = (await c.req.json().catch(() => ({}))) as { on?: boolean };
-      return setShiftDay(db, c.req.param("date"), b.on !== false);
+      const b = (await c.req.json().catch(() => ({}))) as { on?: boolean; siteId?: number | null; minutes?: number | null };
+      return setShiftDay(db, c.req.param("date"), b.on !== false, { siteId: b.siteId, minutes: b.minutes });
     }),
   );
 

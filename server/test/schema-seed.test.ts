@@ -86,6 +86,7 @@ describe("migrations", () => {
       "watch_findings",
       "work_shift_days",
       "work_shifts",
+      "work_sites",
     ]);
   });
 

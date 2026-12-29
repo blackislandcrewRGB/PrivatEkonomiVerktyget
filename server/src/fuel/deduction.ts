@@ -1,12 +1,13 @@
 import type { Db } from "../db/client.js";
 import { taxReturnsByYear } from "../taxReturns/taxReturns.js";
-import { workShiftDays } from "../db/schema.js";
 import { getSetting, setSetting } from "../settings.js";
-import { FuelError, getFuelSettings, shiftsByMonth } from "./fuel.js";
+import { listSites } from "../work/sites.js";
+import { workByMonth } from "../work/shifts.js";
+import { FuelError, getFuelSettings } from "./fuel.js";
 
 /**
  * Reseavdrag (travel to and from work in my own car): per income year
- * shifts × the distance of a shift in Swedish miles (Bil's km per shift / 10,
+ * the shifts' distance in Swedish miles (each shift its place's km / 10,
  * e.g. 4,0 mil) × the flat rate per mil (25 kr for my own car), less the year's
  * threshold (11 000 kr for 2025, 15 000 kr for 2026). The tax it saves is the
  * deduction × my marginal tax. The shifts per month (and the days, where
@@ -72,9 +73,13 @@ export function thresholdFor(s: DeductionSettings, year: string): { amount: numb
 export interface DeductionYear {
   year: string;
   shifts: number;
-  /** One shift, both ways, in Swedish mil. */
+  /** The year's average shift, both ways, in Swedish mil (the ordinary place's before any). */
   milPerShift: number;
-  /** shifts × mil × rate, öre. */
+  /** All the shifts, in Swedish mil. */
+  mil: number;
+  /** The shifts per place, when there is more than one. */
+  sites: { siteId: number; name: string; shifts: number; milPerShift: number }[];
+  /** mil × rate, öre. */
   gross: number;
   threshold: number;
   /** The year whose threshold applies (the same year, unless it has none of its own). */
@@ -83,30 +88,46 @@ export interface DeductionYear {
   taxEffect: number;
   /** Shifts needed before anything is deductible. */
   shiftsToThreshold: number;
-  months: { month: string; shifts: number; days: string[] }[];
+  months: { month: string; shifts: number; mil: number; days: string[]; sites: { siteId: number; shifts: number }[] }[];
 }
+
+/** A tenth of a km is as fine as a distance is given. */
+/** Only the noise off: a distance with decimals keeps them. */
+const milOf = (km: number) => Math.round(km * 1000) / 10000;
 
 export function deductionYears(db: Db, today: string) {
   const s = getDeductionSettings(db);
   const car = getFuelSettings(db);
-  const milPerShift = car.kmPerShift / 10;
-  const perShift = milPerShift * s.ratePerMil;
-  const shifts = shiftsByMonth(db);
-  const days = db.select().from(workShiftDays).all().map((d) => d.date);
-  const years = [...new Set([...[...shifts.keys()].map((m) => m.slice(0, 4)), today.slice(0, 4)])].sort().reverse();
+  const work = workByMonth(db);
+  const places = listSites(db);
+  const years = [...new Set([...[...work.keys()].map((m) => m.slice(0, 4)), today.slice(0, 4)])].sort().reverse();
   const out: DeductionYear[] = years.map((year) => {
-    const months = [...shifts.entries()]
+    const months = [...work.entries()]
       .filter(([m]) => m.startsWith(year))
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, n]) => ({ month, shifts: n, days: days.filter((d) => d.startsWith(month)).sort() }));
+      .map(([month, w]) => ({
+        month,
+        shifts: w.shifts,
+        mil: milOf(w.km),
+        days: w.days.map((d) => d.date),
+        sites: places.map((p) => ({ siteId: p.id, shifts: w.lengths.filter((l) => l.siteId === p.id).reduce((a, l) => a + l.shifts, 0) })).filter((x) => x.shifts > 0),
+      }));
     const total = months.reduce((a, m) => a + m.shifts, 0);
     const t = thresholdFor(s, year);
-    const gross = Math.round(total * perShift);
+    const mil = milOf(months.reduce((a, m) => a + m.mil, 0) * 10);
+    const milPerShift = total > 0 ? mil / total : car.kmPerShift / 10;
+    const perShift = milPerShift * s.ratePerMil;
+    const gross = Math.round(mil * s.ratePerMil);
     const deductible = Math.max(0, gross - (t?.amount ?? 0));
+    const sites = places
+      .map((p) => ({ siteId: p.id, name: p.name, milPerShift: p.kmPerShift / 10, shifts: months.flatMap((m) => m.sites).filter((x) => x.siteId === p.id).reduce((a, x) => a + x.shifts, 0) }))
+      .filter((x) => x.shifts > 0);
     return {
       year,
       shifts: total,
       milPerShift,
+      mil,
+      sites,
       gross,
       threshold: t?.amount ?? 0,
       thresholdYear: t?.from ?? null,
@@ -123,11 +144,13 @@ export function deductionYears(db: Db, today: string) {
   return {
     settings: s,
     oneWayKm: car.kmPerShift / 2,
+    /** Each place's own way: the conditions hold for each on its own. */
+    sites: places.map((p) => ({ siteId: p.id, name: p.name, oneWayKm: p.kmPerShift / 2 })),
     conditions: { minOneWayKm: MIN_ONE_WAY_KM, minTimeSavedHours: MIN_TIME_SAVED_HOURS },
     years: out,
     declared,
     backtest: backtest(out, returns, String(Number(today.slice(0, 4)) - 1)),
-    forecast: forecast(out.find((y) => y.year === today.slice(0, 4)), today, perShift, s.marginalTax),
+    forecast: forecast(out.find((y) => y.year === today.slice(0, 4)), today, s.ratePerMil, s.marginalTax),
   };
 }
 
@@ -155,7 +178,7 @@ export function backtest(years: DeductionYear[], returns: Map<number, { boxes: {
  * in, and each month after this one with nothing yet at the average of the
  * whole months so far. Null before a whole month has any.
  */
-export function forecast(y: DeductionYear | undefined, today: string, perShift: number, marginalTax: number) {
+export function forecast(y: DeductionYear | undefined, today: string, ratePerMil: number, marginalTax: number) {
   const thisMonth = today.slice(0, 7);
   const whole = (y?.months ?? []).filter((m) => m.month < thisMonth);
   if (!y || whole.length === 0) return null;
@@ -164,7 +187,8 @@ export function forecast(y: DeductionYear | undefined, today: string, perShift: 
   let later = 0;
   for (let m = Number(thisMonth.slice(5)) + 1; m <= 12; m++) if (!filled.has(`${y.year}-${String(m).padStart(2, "0")}`)) later++;
   const shifts = Math.round(y.shifts + perMonth * later);
-  const gross = Math.round(shifts * perShift);
+  // The shifts to come at the year's average distance.
+  const gross = Math.round((y.mil + (shifts - y.shifts) * y.milPerShift) * ratePerMil);
   const deductible = Math.max(0, gross - y.threshold);
   return {
     year: y.year,

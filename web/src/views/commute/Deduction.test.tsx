@@ -8,21 +8,24 @@ import { Deduction } from "./Deduction";
 const DATA: CommuteDeduction = {
   settings: { ratePerMil: 2500, thresholds: { "2025": 1100000, "2026": 1500000 }, marginalTax: 0.32 },
   oneWayKm: 20,
+  sites: [{ siteId: 1, name: "Ordinarie", oneWayKm: 20 }],
   conditions: { minOneWayKm: 5, minTimeSavedHours: 2 },
   years: [
     {
       year: "2026",
       shifts: 172,
       milPerShift: 4,
+      mil: 688,
+      sites: [{ siteId: 1, name: "Ordinarie", shifts: 172, milPerShift: 4 }],
       gross: 1720000,
       threshold: 1500000,
       thresholdYear: "2026",
       deductible: 220000,
       taxEffect: 70400,
       shiftsToThreshold: 150,
-      months: [{ month: "2026-09", shifts: 14, days: ["2026-09-02"] }],
+      months: [{ month: "2026-09", shifts: 14, mil: 56, days: ["2026-09-02"], sites: [{ siteId: 1, shifts: 14 }] }],
     },
-    { year: "2025", shifts: 12, milPerShift: 4, gross: 120000, threshold: 1100000, thresholdYear: "2025", deductible: 0, taxEffect: 0, shiftsToThreshold: 110, months: [{ month: "2025-12", shifts: 12, days: [] }] },
+    { year: "2025", shifts: 12, milPerShift: 4, mil: 48, sites: [{ siteId: 1, name: "Ordinarie", shifts: 12, milPerShift: 4 }], gross: 120000, threshold: 1100000, thresholdYear: "2025", deductible: 0, taxEffect: 0, shiftsToThreshold: 110, months: [{ month: "2025-12", shifts: 12, mil: 48, days: [], sites: [{ siteId: 1, shifts: 12 }] }] },
   ],
   declared: [],
   backtest: { year: "2025", declared: null, computed: null, shifts: 0, months: 0, diff: null },
@@ -35,6 +38,22 @@ beforeEach(() => {
 });
 
 describe("Pendling › Reseavdrag", () => {
+  it("two places: each one's shifts and mil, and its own way in the conditions", async () => {
+    const sites = [
+      { siteId: 1, name: "Kontoret", shifts: 100, milPerShift: 4 },
+      { siteId: 2, name: "Lagret", shifts: 72, milPerShift: 3.15 },
+    ];
+    const year = { ...DATA.years[0], mil: 626.8, gross: 1567000, sites, months: [{ month: "2026-09", shifts: 14, mil: 50.05, days: [], sites: [{ siteId: 1, shifts: 7 }, { siteId: 2, shifts: 7 }] }] };
+    mockApi({ "GET /fuel/deduction": { ...DATA, sites: [{ siteId: 1, name: "Kontoret", oneWayKm: 20 }, { siteId: 2, name: "Lagret", oneWayKm: 15.75 }], years: [year] } });
+    render(<Deduction />);
+    expect(await screen.findByText(/\(100 × 4 \+ 72 × 3,15\) mil × 25 kr\/mil = 15\s670\skr/)).toBeInTheDocument();
+    expect(screen.getByText(/du har 20 km till Kontoret, 15,8 km till Lagret/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Underlag per månad" }));
+    const table = screen.getByRole("table", { name: "Pass 2026" });
+    expect(table).toHaveTextContent("Kontoret 7, Lagret 7");
+    expect(table).toHaveTextContent("626,8 mil");
+  });
+
   it("the deductible amount, the tax it saves, the sum behind it, the conditions and the shifts as the basis", async () => {
     render(<Deduction />);
     expect(await screen.findByText("2 200 kr")).toBeInTheDocument();

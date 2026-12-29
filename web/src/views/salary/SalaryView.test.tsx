@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SalaryModel, SalaryMonth, SalaryOverview } from "../../api";
 import { Toaster } from "../../components/Toast";
@@ -38,6 +38,11 @@ const OVERVIEW: SalaryOverview = {
   taxYears: [2026],
   curve: { points: [{ payDate: "2026-07-24", gross: 3000000, tax: 580000, rate: 0.1933 }], min: 0.1933, max: 0.1933 },
   shifts: { "2026-09": 14, "2026-07": 15 },
+  work: {
+    "2026-09": { shifts: 14, minutes: 14 * 630, km: 0, days: [], lengths: [{ siteId: 1, minutes: 630, shifts: 14 }] },
+    "2026-07": { shifts: 15, minutes: 15 * 630, km: 0, days: [], lengths: [{ siteId: 1, minutes: 630, shifts: 15 }] },
+  },
+  sites: [{ id: 1, name: "Ordinarie", code: null, color: "blue", shiftMinutes: 630, kmPerShift: 40, isDefault: true }],
   sickDays: [],
   sickPeriods: [],
   sickShiftExtra: {},
@@ -167,6 +172,45 @@ describe("Lön", () => {
     await waitFor(() => expect(callsTo(fetchMock, "PUT", "/salary/months/2026-09")[0][1]).toMatchObject({ hoursMode: "shifts", hours: 147 }));
   });
 
+  it("shifts at two places count each at its own length", async () => {
+    const lengths = [
+      { siteId: 1, minutes: 480, shifts: 7 },
+      { siteId: 2, minutes: 460, shifts: 7 },
+    ];
+    const place = { id: 1, name: "Kontoret", code: null, color: "blue" as const, shiftMinutes: 480, kmPerShift: 40, isDefault: true };
+    const days = [{ date: "2026-09-16", siteId: 2, minutes: 460, km: 30 }];
+    fetchMock = mockApi({
+      "GET /salary/months": [],
+      "GET /salary": { ...OVERVIEW, work: { "2026-09": { shifts: 14, minutes: 6580, km: 0, days, lengths } }, sites: [place, { ...place, id: 2, name: "Lagret", isDefault: false }] },
+      "POST /salary/model": MODEL,
+    });
+    render(<SalaryView />);
+    await userEvent.selectOptions(await screen.findByLabelText("Arbetsmånad"), "2026-09");
+    await userEvent.click(screen.getByRole("switch", { name: /timmar från passen i Pendling/ }));
+    expect(screen.getByTestId("hours-from-shifts")).toHaveTextContent("Timmar: 7 × 8:00 Kontoret + 7 × 7:40 Lagret = 109,67 tim");
+    await waitFor(() => expect(callsTo(fetchMock, "POST", "/salary/model").at(-1)?.[1]).toMatchObject({ hours: 109.67 }));
+    // A sick day suggests that day's own shift.
+    await userEvent.click(screen.getByRole("button", { name: /Sjuk/ }));
+    fireEvent.change(screen.getByLabelText("Sjukdag"), { target: { value: "2026-09-16" } });
+    expect(screen.getByLabelText("Sjuktimmar")).toHaveAttribute("placeholder", "7,67");
+  });
+
+  it.each([
+    [{ hours: 109.67, worked: 109.67 }, "Arbetade timmar: specen 109,67, här 109,67 · stämmer"],
+    [{ hours: 109.67, worked: 112 }, "Arbetade timmar: specen 109,67, här 112 · skiljer 2,33 tim, kontrollera passens objekt och passtid"],
+  ])("the payslip's hours against the shifts': %j", async (slip, text) => {
+    fetchMock = mockApi({
+      "GET /salary/months": [
+        { month: "2026-08", hours: 112, vacationHours: 0, atfHours: 0, overtimePassHours: 0, obHours: {}, hoursMode: "shifts", shifts: 14, hoursFromShifts: 112, effectiveHours: 112, slip, sick: { hours: 0, karens: 0, days: [] }, overtimeFromDays: null, effectiveOvertimePassHours: 0, forecast: { ...MODEL, workMonth: "2026-08" }, actual: null, diff: null },
+      ],
+      "GET /salary": OVERVIEW,
+      "POST /salary/model": MODEL,
+    });
+    render(<SalaryView />);
+    await userEvent.click(await screen.findByRole("button", { name: /augusti 2026/, expanded: false }));
+    expect(screen.getByTestId("slip-hours")).toHaveTextContent(text);
+  });
+
   it("from the shifts, a whole sick day (no commute, so no shift) is added to their hours", async () => {
     fetchMock = mockApi({
       "GET /salary/months": [],
@@ -202,10 +246,10 @@ describe("Lön", () => {
     await userEvent.type(within(sick).getByLabelText("Sjukdag"), "2026-09-17");
     await userEvent.click(within(sick).getByRole("button", { name: "Lägg till" }));
     await waitFor(() => expect(callsTo(fetchMock, "POST", "/salary/model").length).toBeGreaterThan(before));
-    // 4,1 hours is not in quarters: not sent, and the field shows the saved 10,5 again.
+    // 25 hours is more than a day: not sent, and the field shows the saved 10,5 again.
     const field = within(sick).getByLabelText("Sjuktimmar 2026-09-16");
     await userEvent.clear(field);
-    await userEvent.type(field, "4,1");
+    await userEvent.type(field, "25");
     await userEvent.tab();
     await waitFor(() => expect(within(screen.getByTestId("sick-fields")).getByLabelText("Sjuktimmar 2026-09-16")).toHaveValue("10,5"));
     expect(callsTo(fetchMock, "PUT", "/salary/sick/2026-09-16")).toHaveLength(0);
@@ -252,7 +296,7 @@ describe("Lön", () => {
     render(
       <BadgeContext.Provider value={report}>
         <ul>
-          <SalarySection open={false} onToggle={() => {}} match={() => true} />
+          <SalarySection sites={[]} onSites={() => {}} open={false} onToggle={() => {}} match={() => true} />
         </ul>
       </BadgeContext.Provider>,
     );
@@ -263,7 +307,7 @@ describe("Lön", () => {
   it("Inställningar › Lön: the constants with their source, the lag and the backtest", async () => {
     render(
       <ul>
-        <SalarySection open onToggle={() => {}} match={() => true} />
+        <SalarySection sites={[]} onSites={() => {}} open onToggle={() => {}} match={() => true} />
       </ul>,
     );
     const table = await screen.findByRole("table", { name: "Lönekonstanter" });
@@ -280,7 +324,7 @@ describe("Lön", () => {
   it("Inställningar › Lön › Avtalet: shows the saved values and saves the changes (kronor to öre, empty = no rule)", async () => {
     render(
       <ul>
-        <SalarySection open onToggle={() => {}} match={() => true} />
+        <SalarySection sites={[]} onSites={() => {}} open onToggle={() => {}} match={() => true} />
       </ul>,
     );
     const box = await screen.findByTestId("agreement");
@@ -314,7 +358,7 @@ describe("Lön", () => {
   it("Inställningar › Lön › Avtalet: a rate that is not an amount stops the save", async () => {
     render(
       <ul>
-        <SalarySection open onToggle={() => {}} match={() => true} />
+        <SalarySection sites={[]} onSites={() => {}} open onToggle={() => {}} match={() => true} />
       </ul>,
     );
     const box = await screen.findByTestId("agreement");
@@ -342,6 +386,7 @@ const entered = (month: string, payDate: string, opts: { hours?: number; diff?: 
     shifts: null,
     hoursFromShifts: null,
     sick: { hours: 0, karens: 0, days: [] },
+    slip: null,
     effectiveHours: hours,
     overtimeFromDays: null,
     effectiveOvertimePassHours: 0,

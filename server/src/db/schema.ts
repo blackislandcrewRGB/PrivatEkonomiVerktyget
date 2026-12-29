@@ -618,6 +618,31 @@ export const labelRules = sqliteTable(
   (t) => [uniqueIndex("label_rules_pattern_uq").on(t.matchType, t.pattern)],
 );
 
+/** Tokens in web/src/styles/tokens.css (--v2-site-…), so each theme has its own. */
+export const SITE_COLORS = ["blue", "purple", "orange", "teal", "pink", "green"] as const;
+
+/**
+ * Arbetsobjekt: the places I work, each with its own shift length and
+ * distance. The ordinary one always exists: a shift without a place is there.
+ */
+export const workSites = sqliteTable(
+  "work_sites",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    /** Its number in the employer's schedule, which a schedule read in is matched by. */
+    code: text("code"),
+    color: text("color", { enum: SITE_COLORS }).notNull(),
+    // Minutes, not decimal hours: 7:40 has no exact decimal.
+    shiftMinutes: integer("shift_minutes").notNull(),
+    /** Both ways, one shift. */
+    kmPerShift: real("km_per_shift").notNull(),
+    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("work_sites_name_uq").on(t.name), uniqueIndex("work_sites_code_uq").on(t.code), uniqueIndex("work_sites_default_uq").on(t.isDefault).where(sql`${t.isDefault} = 1`)],
+);
+
 /** Pendling & bränsle: work shifts per month (the number the forecast uses). */
 export const workShifts = sqliteTable("work_shifts", {
   month: text("month").primaryKey(), // YYYY-MM
@@ -628,6 +653,10 @@ export const workShifts = sqliteTable("work_shifts", {
 /** Optional: the days worked. Marking days sets the month's count to their number. */
 export const workShiftDays = sqliteTable("work_shift_days", {
   date: text("date").primaryKey(),
+  /** Null = the ordinary place. */
+  siteId: integer("site_id").references(() => workSites.id),
+  /** This shift's own length (from the schedule, or set by hand); null = the place's. */
+  minutes: integer("minutes"),
 });
 
 /** Diesel price per litre in öre, as entered, with the day it applied. */
@@ -1639,6 +1668,7 @@ export type NetworthSnapshot = typeof networthSnapshots.$inferSelect;
 export type PriceSeries = typeof priceSeries.$inferSelect;
 export type PricePoint = typeof pricePoints.$inferSelect;
 export type FuelFill = typeof fuelFills.$inferSelect;
+export type WorkSite = typeof workSites.$inferSelect;
 
 /**
  * Konsumentverkets beräknade hushållskostnader (referensbudgeten), a year at

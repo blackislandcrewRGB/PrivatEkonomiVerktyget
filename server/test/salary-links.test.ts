@@ -36,6 +36,9 @@ async function setup() {
   return { db, espar };
 }
 
+/** Days worked, each this many hours. */
+const at = (days: string[], hours: number) => days.map((date) => ({ date, minutes: hours * 60 }));
+
 describe("Löneprognos in the rest of the tool", () => {
   it("next payday: the forecast's net and pay day replace the estimate", async () => {
     const { db } = await setup();
@@ -114,9 +117,9 @@ describe("Löneprognos in the rest of the tool", () => {
 
   it("without hour limits in the settings no overtime follows from the days worked", async () => {
     const days = ["2026-07-06", "2026-07-07", "2026-07-08", "2026-07-09", "2026-07-10"];
-    expect(weekOvertime(days, "2026-07", 14, { shiftLimit: null, weekLimit: null })).toEqual({ hours: 0, weeks: [] });
+    expect(weekOvertime(at(days, 14), "2026-07", { shiftLimit: null, weekLimit: null })).toEqual({ hours: 0, weeks: [] });
     // Only a week limit: the shifts count in full.
-    expect(weekOvertime(days, "2026-07", 14, { shiftLimit: null, weekLimit: 60 }).hours).toBe(10);
+    expect(weekOvertime(at(days, 14), "2026-07", { shiftLimit: null, weekLimit: 60 }).hours).toBe(10);
     const { db } = await setup();
     setSalarySettings(db, { shiftLimit: null, weekLimit: null });
     for (const d of days) setShiftDay(db, d, true);
@@ -128,7 +131,7 @@ describe("Löneprognos in the rest of the tool", () => {
   it("overtime per week from the days worked: two weeks of five 10,5-hour shifts give 1 hour (July's payslip)", async () => {
     // July 2026: 15 shifts, two weeks with five (6–12 and 20–26 July).
     const days = ["06", "07", "08", "09", "10", "13", "14", "15", "20", "21", "22", "23", "24", "28", "29"].map((d) => `2026-07-${d}`);
-    expect(weekOvertime(days, "2026-07", 10.5, LIMITS)).toEqual({
+    expect(weekOvertime(at(days, 10.5), "2026-07", LIMITS)).toEqual({
       hours: 1,
       weeks: [
         { from: "2026-07-06", to: "2026-07-12", shifts: 5, hours: 52.5, over: 0.5 },
@@ -136,11 +139,11 @@ describe("Löneprognos in the rest of the tool", () => {
       ],
     });
     // Over 13 a shift counts per shift (and only 13 of it toward the week).
-    expect(weekOvertime(["2026-07-06", "2026-07-07"], "2026-07", 14, LIMITS).hours).toBe(2);
+    expect(weekOvertime(at(["2026-07-06", "2026-07-07"], 14), "2026-07", LIMITS).hours).toBe(2);
     // A week across two months belongs to the month of its Thursday: 29 June–5 July is July's.
     const cross = ["2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03"];
-    expect(weekOvertime(cross, "2026-07", 10.5, LIMITS).hours).toBe(0.5);
-    expect(weekOvertime(cross, "2026-06", 10.5, LIMITS).hours).toBe(0);
+    expect(weekOvertime(at(cross, 10.5), "2026-07", LIMITS).hours).toBe(0.5);
+    expect(weekOvertime(at(cross, 10.5), "2026-06", LIMITS).hours).toBe(0);
 
     const { db } = await setup();
     for (const d of days) setShiftDay(db, d, true);

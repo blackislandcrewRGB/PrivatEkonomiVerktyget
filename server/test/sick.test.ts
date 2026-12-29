@@ -39,14 +39,14 @@ describe("sjukfrånvaro", () => {
     expect(sickPeriods([{ date: "2026-09-01", hours: 8 }, { date: "2026-09-07", hours: 8 }])).toHaveLength(2);
   });
 
-  it("saves quarters of an hour up to 24 on a date, replaces a day, and takes it away", async () => {
+  it("saves the hours, up to 24, on a date, replaces a day, and takes it away", async () => {
     const db = freshDb();
     setSickDay(db, "2026-09-16", 10.5);
     setSickDay(db, "2026-09-16", 8);
     expect(listSickDays(db)).toEqual([{ date: "2026-09-16", hours: 8 }]);
     setSickDay(db, "2026-09-16", null);
     expect(listSickDays(db)).toEqual([]);
-    for (const bad of [0, -1, 25, 1.1, Number.NaN]) expect(() => setSickDay(db, "2026-09-16", bad)).toThrow(SickError);
+    for (const bad of [0, -1, 25, Number.NaN]) expect(() => setSickDay(db, "2026-09-16", bad)).toThrow(SickError);
     expect(() => setSickDay(db, "16/9", 8)).toThrow("Datum ska vara ÅÅÅÅ-MM-DD.");
   });
 

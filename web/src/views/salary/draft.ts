@@ -5,7 +5,7 @@ import { h, num } from "./format";
 export interface Draft {
   /** Empty until the months are in: then the first missing one. */
   month: string;
-  /** 'shifts': hours from Pendling's shifts × hours per shift. */
+  /** 'shifts': hours from Pendling's shifts, each at its own length. */
   hoursMode: "manual" | "shifts";
   hours: string;
   vacationHours: string;
@@ -27,7 +27,7 @@ export const draftOf = (m: SalaryMonth): Draft => ({
   ob: Object.fromEntries(Object.entries(m.obHours).map(([k, v]) => [k, h(v)])),
 });
 
-/** The draft as the API takes it; from the shifts, the hours are the shifts × hours per shift. */
+/** The draft as the API takes it; from the shifts, the hours are theirs. */
 export const toInput = (d: Draft, fromShifts: number | null, overtimeFromDays: number | null) => ({
   month: d.month,
   hoursMode: d.hoursMode,

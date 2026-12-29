@@ -98,6 +98,13 @@
   --v2-shelf-hygiene: #9b4dca;
   --v2-shelf-other: #94a3b8;
   --v2-shelf-none: #c7c7cc;
+  /* Arbetsobjekt: tells the places apart; means nothing. */
+  --v2-site-blue: #0071e3;
+  --v2-site-purple: #8e44ad;
+  --v2-site-orange: #ff9500;
+  --v2-site-teal: #1aa5b8;
+  --v2-site-pink: #e06aa8;
+  --v2-site-green: #2e9e4f;
   --v2-segment: #e8e8ed;
   --v2-neutral-bar: #d2d2d7;
   --v2-segment-on: #ffffff;
@@ -199,6 +206,12 @@
   --v2-shelf-hygiene: #bf7fe6;
   --v2-shelf-other: #a3adbd;
   --v2-shelf-none: #636366;
+  --v2-site-blue: #0a84ff;
+  --v2-site-purple: #bf7fe6;
+  --v2-site-orange: #ff9f0a;
+  --v2-site-teal: #4fd3e3;
+  --v2-site-pink: #f07bb8;
+  --v2-site-green: #30d158;
   --v2-segment: #2c2c2e;
   --v2-neutral-bar: #48484a;
   --v2-segment-on: #636366;

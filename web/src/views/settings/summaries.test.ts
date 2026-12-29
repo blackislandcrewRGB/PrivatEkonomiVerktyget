@@ -16,6 +16,7 @@ import {
   pricesSummary,
   referenceSummary,
   salarySummary,
+  sitesSummary,
 } from "./summaries";
 
 const plain = (s: string) => s.replace(/\s/g, " ");
@@ -71,6 +72,16 @@ describe("the compact sections' sentences", () => {
     const s = incomeSummary([income], [suggestion], [account]);
     expect(plain(s.summary)).toBe("Lön 21 500 kr den 24:e på Swedbank e-sparkonto · 1 förslag väntar");
     expect(plain(s.hint)).toBe("förslag: Lön 23 000 kr den 24:e (SWED2609240EXEMPEL) · Lägg till");
+  });
+
+  it("Arbetsobjekt: each place with its shift length and distance", () => {
+    const site = { id: 1, code: null, color: "blue" as const, isDefault: true };
+    expect(
+      sitesSummary([
+        { ...site, name: "Ordinarie", shiftMinutes: 480, kmPerShift: 40 },
+        { ...site, id: 2, name: "Lagret", shiftMinutes: 460, kmPerShift: 31.5, isDefault: false },
+      ]).summary,
+    ).toBe("Ordinarie 8:00, 40 km · Lagret 7:40, 31,5 km");
   });
 
   it("Bil: the distances, the consumption in use and the latest diesel price", () => {

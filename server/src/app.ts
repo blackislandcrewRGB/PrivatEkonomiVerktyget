@@ -26,6 +26,7 @@ import { affordRoutes } from "./routes/afford.js";
 import { dataRoutes } from "./routes/data.js";
 import { labelRuleRoutes } from "./routes/labelRules.js";
 import { fuelRoutes } from "./routes/fuel.js";
+import { workSiteRoutes } from "./routes/workSites.js";
 import { savingsRoutes } from "./routes/savings.js";
 import { watchRoutes } from "./routes/watch.js";
 import { cashflowRoutes } from "./routes/cashflow.js";
@@ -261,6 +262,7 @@ export function createApp(
 
   app.route("/label-rules", labelRuleRoutes(db));
   app.route("/fuel", fuelRoutes(db));
+  app.route("/work-sites", workSiteRoutes(db));
   app.route("/savings", savingsRoutes(db));
   app.route("/watch", watchRoutes(db));
   app.route("/cashflow", cashflowRoutes(db));

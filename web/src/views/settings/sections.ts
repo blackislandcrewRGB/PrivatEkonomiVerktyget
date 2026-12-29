@@ -16,6 +16,7 @@ export const SECTIONS = [
   { id: "priser", label: "Priser" },
   { id: "veckodigest", label: "Veckodigest" },
   { id: "inkomster", label: "Återkommande inkomster" },
+  { id: "objekt", label: "Arbetsobjekt" },
   { id: "bil", label: "Bil" },
   { id: "lon", label: "Lön" },
   { id: "deklaration", label: "Deklaration" },

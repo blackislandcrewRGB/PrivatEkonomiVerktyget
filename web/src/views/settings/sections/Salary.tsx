@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Pencil, Upload } from "lucide-react";
-import { getJson, sendJson, type SalaryConstants, type SalaryOverview } from "../../../api";
+import { getJson, sendJson, type SalaryConstants, type SalaryOverview, type WorkSite } from "../../../api";
 import { Button } from "../../../components/ui/button";
 import { notify } from "../../../components/Toast";
 import { cn } from "../../../lib/cn";
+import { formatShift } from "../../../lib/shiftTime";
 import { CompactRow } from "../compact";
 import { Agreement } from "./Agreement";
 import { TaxRules } from "./TaxRules";
@@ -35,7 +36,7 @@ const FIELDS: Field[] = [
  * with where each comes from (editable), the lag, the tax table and the
  * curve from the payslips, and the backtest: the model against every payslip.
  */
-export function SalarySection({ open, onToggle, match }: SectionProps) {
+export function SalarySection({ open, onToggle, match, sites, onSites }: SectionProps & { sites: WorkSite[]; onSites: () => void }) {
   const [data, setData] = useState<SalaryOverview | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -44,7 +45,8 @@ export function SalarySection({ open, onToggle, match }: SectionProps) {
   const load = useCallback(() => getJson<SalaryOverview>("/salary").then(setData, () => setData(null)), []);
   useEffect(() => {
     load();
-  }, [load]);
+    // Again when a place changes: the hours per shift are the ordinary one's.
+  }, [load, sites]);
   // New values from a payslip not looked at yet.
   const waiting = data?.pendingChanges?.length ?? 0;
   useReportBadge("lon", waiting);
@@ -222,17 +224,12 @@ export function SalarySection({ open, onToggle, match }: SectionProps) {
             <h3 className="text-xs font-medium text-ink-2">Timmar per pass</h3>
             <p className="mt-0.5">När en månads timmar räknas från passen i Pendling & bränsle (valbart per månad under Lön).</p>
           </div>
-          <input
-            key={s.shiftHours}
-            aria-label="Timmar per pass"
-            inputMode="decimal"
-            defaultValue={String(s.shiftHours).replace(".", ",")}
-            className={input}
-            onBlur={(e) => {
-              const v = Number(e.target.value.replace(",", "."));
-              if (v !== s.shiftHours) sendJson("PUT", "/salary/settings", { shiftHours: v }).then(load, fail);
-            }}
-          />
+          <p className="tabular-nums">
+            {formatShift(Math.round(s.shiftHours * 60))} ·{" "}
+            <button type="button" className={cn(BUTTON.link, "font-normal")} onClick={onSites}>
+              ändras under Arbetsobjekt
+            </button>
+          </p>
         </div>
 
         <Agreement settings={s} onSaved={load} />

@@ -4,12 +4,21 @@ import type { SalaryModel, SalaryMonth, SalaryOverview, WeekOvertimeResult } fro
 import { Card } from "../../components/Card";
 import { Switch } from "../../components/Switch";
 import { cn } from "../../lib/cn";
+import { formatShift } from "../../lib/shiftTime";
 import { dm, kr } from "../overview/format";
 import type { Draft } from "./draft";
 import { h, monthName, monthOnly } from "./format";
 import { pickerMonths } from "./payMonths";
 import { Sick } from "./Sick";
 import { UnitInput } from "./UnitInput";
+
+/** '14 pass × 8', or each place and length: '7 × 8:00 Kontoret + 7 × 7:40 Lagret'. */
+function lengthsText(info: SalaryOverview, month: string): string {
+  const lengths = info.work[month]?.lengths ?? [];
+  if (lengths.length === 1) return `${h(lengths[0].shifts)} pass × ${lengths[0].minutes % 15 === 0 ? h(lengths[0].minutes / 60) : formatShift(lengths[0].minutes)}`;
+  const name = (id: number) => (info.sites.length > 1 ? ` ${info.sites.find((s) => s.id === id)?.name ?? ""}` : "");
+  return lengths.map((l) => `${h(l.shifts)} × ${formatShift(l.minutes)}${name(l.siteId)}`).join(" + ");
+}
 
 type Field = "hours" | "vacationHours" | "atfHours" | "overtimePassHours";
 
@@ -151,7 +160,7 @@ export function MonthForm({
       <div className="space-y-0.5 text-[11px] text-ink-3">
         {fromShiftsOn && (
           <p data-testid="hours-from-shifts">
-            Timmar: {shifts} pass × {h(info.settings.shiftHours)}
+            Timmar: {lengthsText(info, draft.month)}
             {info.sickShiftExtra[draft.month] ? ` + ${h(info.sickShiftExtra[draft.month])} sjuk` : ""} = {h(fromShifts!)} tim
           </p>
         )}

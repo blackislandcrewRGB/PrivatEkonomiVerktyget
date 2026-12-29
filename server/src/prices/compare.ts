@@ -1,7 +1,8 @@
 import type { Db } from "../db/client.js";
 import { food } from "../analysis/analysis.js";
 import { addMonths, daysInMonth, monthOf } from "../overview/dates.js";
-import { calibration, fuelPurchases, getFuelSettings, listPrices, monthKm, shiftsByMonth, type Price } from "../fuel/fuel.js";
+import { calibration, fuelPurchases, getFuelSettings, listPrices, monthKm, type Price } from "../fuel/fuel.js";
+import { workByMonth } from "../work/shifts.js";
 import { discountPerLitre, fillsByTransaction, litresOf, paidPerLitre } from "../fuel/fills.js";
 import { getSetting, setSetting } from "../settings.js";
 import { OIL_BULLETIN } from "./oilBulletin.js";
@@ -322,12 +323,12 @@ export function fuelComparison(db: Db, opts: { from: string; to: string; today: 
 function monthlyEffect(db: Db, today: string, diffOre: number | null): FuelComparison["monthly"] {
   if (diffOre === null) return null;
   const month = monthOf(today);
-  const shifts = shiftsByMonth(db).get(month);
-  if (shifts === undefined) return null;
+  const work = workByMonth(db).get(month);
+  if (!work) return null;
   const settings = getFuelSettings(db);
   const consumption = (settings.useCalibrated ? calibration(db, today)?.l100 : null) ?? settings.baseConsumption;
-  const litres = (monthKm(settings, shifts) * consumption) / 100;
-  return { shifts, month, litres: Math.round(litres * 10) / 10, ore: Math.round(litres * diffOre) };
+  const litres = (monthKm(settings, work) * consumption) / 100;
+  return { shifts: work.shifts, month, litres: Math.round(litres * 10) / 10, ore: Math.round(litres * diffOre) };
 }
 
 // ---------- Both, for the view ----------

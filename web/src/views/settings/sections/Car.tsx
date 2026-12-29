@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
-import { getJson, sendJson, type FuelOverview, type FuelSettings } from "../../../api";
+import { getJson, sendJson, type FuelOverview, type FuelSettings, type WorkSite } from "../../../api";
 import { useCategories } from "../../../categories";
 import { notify } from "../../../components/Toast";
 import { cn } from "../../../lib/cn";
@@ -12,15 +12,16 @@ import type { SectionProps } from "./types";
 
 const kronor = (ore: number) => (ore / 100).toLocaleString("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const parseKronor = (s: string) => Math.round(Number(s.replace(/\s/g, "").replace(",", ".")) * 100);
+const dec = (v: number) => v.toLocaleString("sv-SE", { maximumFractionDigits: 2 });
 const decimal = (s: string) => Number(s.replace(/\s/g, "").replace(",", "."));
 
 /**
- * Bil: what Pendling & bränsle needs. The distances, other driving, the
+ * Bil: what Pendling & bränsle needs. Other driving, the
  * table consumption, congestion tax per shift and which category is fuel
  * (edited together), and the diesel price, entered with its date whenever
- * it changes.
+ * it changes. The distance per shift belongs to the place (Arbetsobjekt).
  */
-export function CarSection({ open, onToggle, match }: SectionProps) {
+export function CarSection({ open, onToggle, match, sites, onSites }: SectionProps & { sites: WorkSite[]; onSites: () => void }) {
   const [data, setData] = useState<FuelOverview | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   // Local date (sv-SE formats as YYYY-MM-DD).
@@ -30,7 +31,8 @@ export function CarSection({ open, onToggle, match }: SectionProps) {
   const load = useCallback(() => getJson<FuelOverview>("/fuel").then(setData, () => setData(null)), []);
   useEffect(() => {
     load();
-  }, [load]);
+    // Again when a place changes: the distance shown here is the ordinary one's.
+  }, [load, sites]);
   if (!data) return null;
   const summary = carSummary(data, categories);
   if (!match("Bil", "diesel", "bränsle", "trängselskatt", summary.summary, summary.hint)) return null;
@@ -78,7 +80,6 @@ export function CarSection({ open, onToggle, match }: SectionProps) {
       description="För Pendling & bränsle: månadens bränsle räknas ut från antalet arbetspass och dras av i Översiktens prognos."
       onEdit={() =>
         setDraft({
-          kmPerShift: String(s.kmPerShift),
           otherKmPerMonth: String(s.otherKmPerMonth),
           baseConsumption: String(s.baseConsumption).replace(".", ","),
           congestion: kronor(s.congestionPerShift),
@@ -88,7 +89,6 @@ export function CarSection({ open, onToggle, match }: SectionProps) {
       }
       onSave={async () => {
         const patch: Partial<FuelSettings> = {
-          kmPerShift: decimal(draft.kmPerShift),
           otherKmPerMonth: decimal(draft.otherKmPerMonth),
           baseConsumption: decimal(draft.baseConsumption),
           congestionPerShift: parseKronor(draft.congestion || "0"),
@@ -100,7 +100,6 @@ export function CarSection({ open, onToggle, match }: SectionProps) {
       }}
       edit={
         <div className="grid gap-3 @[40rem]:grid-cols-2">
-          {field("kmPerShift", "Sträcka per pass (tur och retur)", "km")}
           {field("otherKmPerMonth", "Övrig körning per månad", "km")}
           {field("baseConsumption", "Förbrukning, tabellvärde", "l/100 km")}
           {field("congestion", "Trängselskatt per pass", "kr")}
@@ -124,7 +123,15 @@ export function CarSection({ open, onToggle, match }: SectionProps) {
     >
       <div className="space-y-4 text-[13px]">
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 @[40rem]:grid-cols-[12rem_minmax(0,1fr)]">
-          {row("Sträcka per pass", `${s.kmPerShift} km (${s.kmPerShift / 2} km enkel väg)`)}
+          {row(
+            "Sträcka per pass",
+            <>
+              {dec(s.kmPerShift)} km ({dec(s.kmPerShift / 2)} km enkel väg) ·{" "}
+              <button type="button" className={cn(BUTTON.link, "font-normal")} onClick={onSites}>
+                ändras under Arbetsobjekt
+              </button>
+            </>,
+          )}
           {row("Övrig körning", `${s.otherKmPerMonth} km per månad`)}
           {row(
             "Förbrukning",

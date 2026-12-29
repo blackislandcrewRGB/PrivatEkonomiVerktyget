@@ -21,13 +21,13 @@ describe("Reseavdrag", () => {
     expect(y2025).toMatchObject({ year: "2025", shifts: 12, gross: 120000, threshold: 1100000, deductible: 0, taxEffect: 0, shiftsToThreshold: 110 });
   });
 
-  it("the days marked are listed with their month; the distance follows Inställningar › Bil", () => {
+  it("the days marked are listed with their month; the distance is the place's", () => {
     const db = freshDb({ seeded: true });
     setShiftDay(db, "2026-09-02", true);
     setShiftDay(db, "2026-09-03", true);
     setFuelSettings(db, { kmPerShift: 60 });
     const [y] = deductionYears(db, "2026-09-19").years;
-    expect(y.months).toEqual([{ month: "2026-09", shifts: 2, days: ["2026-09-02", "2026-09-03"] }]);
+    expect(y.months).toEqual([{ month: "2026-09", shifts: 2, days: ["2026-09-02", "2026-09-03"], mil: 12, sites: [{ siteId: 1, shifts: 2 }] }]);
     expect(y.gross).toBe(2 * 6 * 2500);
   });
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { getJson, type FuelOverview } from "../../api";
+import { getJson, type FuelOverview, type WorkSite } from "../../api";
 import { notify } from "../../components/Toast";
+import { km } from "../../lib/sites";
 import { openSettings } from "../../shell/routes";
 import { HeaderActions } from "../../shell/PageHeader";
 import { Deduction } from "./Deduction";
@@ -21,7 +22,11 @@ const toCarSettings = () => openSettings("bil");
 export function CommuteView() {
   const [data, setData] = useState<FuelOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => getJson<FuelOverview>("/fuel").then(setData, (e) => setError(String(e))), []);
+  const [sites, setSites] = useState<WorkSite[]>([]);
+  const load = useCallback(() => {
+    getJson<FuelOverview>("/fuel").then(setData, (e) => setError(String(e)));
+    getJson<WorkSite[]>("/work-sites").then(setSites, () => setSites([]));
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -35,7 +40,7 @@ export function CommuteView() {
     <div className="space-y-5">
       <HeaderActions>
         <p className="text-[12px] text-ink-3">
-          {s.kmPerShift} km per pass · {s.otherKmPerMonth} km övrig körning per månad ·{" "}
+          {sites.length > 1 ? sites.map((x) => `${x.name} ${km(x.kmPerShift)}`).join(", ") : km(s.kmPerShift)} per pass · {s.otherKmPerMonth} km övrig körning per månad ·{" "}
           <button type="button" className="font-medium text-accent hover:underline" onClick={toCarSettings}>
             ändra
           </button>
@@ -47,17 +52,17 @@ export function CommuteView() {
             <FuelHero data={data} onPrice={toCarSettings} />
           </div>
           <div className="flex min-w-0 @[56rem]:col-span-5 [&>*]:flex-1">
-            <Deduction />
+            <Deduction version={data} />
           </div>
         </div>
       </div>
 
-      <ShiftsCard data={data} onChanged={load} onError={fail} />
+      <ShiftsCard data={data} sites={sites} onChanged={load} onError={fail} />
 
       <div className="@container">
         <div className="grid items-start gap-4 @[56rem]:grid-cols-12">
           <div className="min-w-0 @[56rem]:col-span-7">
-            <Receipts onChanged={load} onError={fail} />
+            <Receipts prices={data.prices} onChanged={load} onError={fail} />
           </div>
           <div className="min-w-0 @[56rem]:col-span-5">
             <Odometer data={data} onChanged={load} onError={fail} />

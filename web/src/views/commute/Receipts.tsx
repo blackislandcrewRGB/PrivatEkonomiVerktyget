@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { getJson, sendJson, type FuelFill, type FuelFillMissing } from "../../api";
+import { getJson, sendJson, type FuelFill, type FuelFillMissing, type FuelPrice } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/Card";
 import { cn } from "../../lib/cn";
+import { looksSwapped, priceNear } from "./swap";
 
 /**
  * Kvitton: liter och literpris per tankning.
@@ -16,7 +17,9 @@ import { cn } from "../../lib/cn";
  * The form checks the receipt against itself while it is being filled in:
  * price times litres less the discount has to be the amount the bank charged.
  * A mistyped litre count is then a red line in the form, not a consumption
- * figure nobody can explain later.
+ * figure nobody can explain later. Litres and price in each other's fields add
+ * up all the same, so that is checked against the entered prices (swap.ts) and
+ * only warned about: the receipt is the one that knows.
  */
 
 const kr = (ore: number) => `${(ore / 100).toLocaleString("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr`;
@@ -37,7 +40,7 @@ interface Data {
   missing: FuelFillMissing[];
 }
 
-export function Receipts({ onChanged, onError }: { onChanged: () => void; onError: (e: unknown) => void }) {
+export function Receipts({ prices, onChanged, onError }: { prices: FuelPrice[]; onChanged: () => void; onError: (e: unknown) => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [all, setAll] = useState(false);
@@ -104,7 +107,7 @@ export function Receipts({ onChanged, onError }: { onChanged: () => void; onErro
               <p className="text-[12px] font-semibold">
                 {dm(openMissing.date)} {openMissing.description} · {kr(openMissing.amountOre)}
               </p>
-              <FillForm key={openMissing.id} purchase={openMissing} onSaved={saved} onError={onError} />
+              <FillForm key={openMissing.id} purchase={openMissing} prices={prices} onSaved={saved} onError={onError} />
             </div>
           )}
         </div>
@@ -145,7 +148,7 @@ export function Receipts({ onChanged, onError }: { onChanged: () => void; onErro
   );
 }
 
-function FillForm({ purchase, onSaved, onError }: { purchase: FuelFillMissing; onSaved: () => void; onError: (e: unknown) => void }) {
+function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMissing; prices: FuelPrice[]; onSaved: () => void; onError: (e: unknown) => void }) {
   const [date, setDate] = useState(purchase.date);
   const [litre, setLitre] = useState("");
   const [price, setPrice] = useState("");
@@ -166,6 +169,13 @@ function FillForm({ purchase, onSaved, onError }: { purchase: FuelFillMissing; o
   const off = total === null ? null : total - purchase.amountOre;
   const fits = off !== null && Math.abs(off) <= 2;
   const paid = numbers ? Math.round((purchase.amountOre * 100) / litresE2) : null;
+  const known = priceNear(prices, date);
+  const swapped = numbers && known !== null && looksSwapped(litresE2, listPriceOre, known.price);
+
+  const swap = () => {
+    setLitre(price);
+    setPrice(litre);
+  };
 
   const save = async () => {
     setBusy(true);
@@ -233,6 +243,16 @@ function FillForm({ purchase, onSaved, onError }: { purchase: FuelFillMissing; o
           </>
         )}
       </p>
+      {swapped && (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[9px] bg-caution-soft px-2.5 py-1.5 text-[12px] text-caution-text">
+          <span className="min-w-0 flex-1 basis-56">
+            Liter och literpris ser omkastade ut: {perLitre(listPriceOre)} är långt från {perLitre(known.price)}, priset du lade in för {dm(known.date)}.
+          </span>
+          <button type="button" onClick={swap} className="font-semibold hover:underline">
+            Byt plats
+          </button>
+        </p>
+      )}
     </form>
   );
 }

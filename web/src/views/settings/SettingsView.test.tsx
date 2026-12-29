@@ -59,6 +59,9 @@ const FUEL = {
   calibration: null,
 };
 
+const SITE = { id: 1, name: "Ordinarie", code: null, color: "blue", shiftMinutes: 480, kmPerShift: 40, isDefault: true };
+
+let sites: unknown[];
 let suggestions: unknown[];
 let fetchMock: ReturnType<typeof mockApi>;
 let showPrivate: ReturnType<typeof vi.fn<(v: boolean) => void>>;
@@ -78,6 +81,7 @@ function renderPage() {
 
 beforeEach(async () => {
   suggestions = [];
+  sites = [SITE];
   window.history.replaceState(null, "", "/installningar");
   localStorage.clear();
   fetchMock = mockApi({
@@ -107,6 +111,13 @@ beforeEach(async () => {
     "GET /fuel": FUEL,
     "PUT /fuel/settings": {},
     "POST /fuel/prices": {},
+    "GET /work-sites": () => sites,
+    "POST /work-sites": (_: string, init: { json?: unknown }) => {
+      sites = [...sites, { id: 2, isDefault: false, ...(init.json as object) }];
+      return sites.at(-1);
+    },
+    "PATCH /work-sites": {},
+    "DELETE /work-sites": { ok: true },
   });
   await reloadCategories();
 });
@@ -248,18 +259,62 @@ describe("Inställningar, Design v2", () => {
       await waitFor(() => expect(callsTo(fetchMock, "PATCH", "/recurring-income/1")).toEqual([["/api/recurring-income/1", { dayOfMonth: 25 }]]));
     });
 
-    it("Bil: the distances and a diesel price", async () => {
+    it("Bil: other driving and a diesel price; the distance per shift is under Arbetsobjekt", async () => {
       renderPage();
       const panel = await expand("Bil");
       await userEvent.type(within(panel).getByLabelText("Literpris"), "21,49");
       await userEvent.click(within(panel).getByRole("button", { name: /Lägg till pris/ }));
       await waitFor(() => expect(callsTo(fetchMock, "POST", "/fuel/prices")[0][1]).toMatchObject({ price: 2149 }));
       await userEvent.click(within(panel).getByRole("button", { name: "Ändra" }));
-      const km = within(panel).getByLabelText("Sträcka per pass (tur och retur)");
+      const km = within(panel).getByLabelText("Övrig körning per månad");
       await userEvent.clear(km);
-      await userEvent.type(km, "80");
+      await userEvent.type(km, "250");
       await userEvent.click(within(panel).getByRole("button", { name: "Spara" }));
-      await waitFor(() => expect(callsTo(fetchMock, "PUT", "/fuel/settings")[0][1]).toMatchObject({ kmPerShift: 80, otherKmPerMonth: 200 }));
+      await waitFor(() => expect(callsTo(fetchMock, "PUT", "/fuel/settings")[0][1]).toMatchObject({ otherKmPerMonth: 250 }));
+      expect(callsTo(fetchMock, "PUT", "/fuel/settings")[0][1]).not.toHaveProperty("kmPerShift");
+      await userEvent.click(within(panel).getByRole("button", { name: "ändras under Arbetsobjekt" }));
+      await waitFor(() => expect(window.location.hash).toBe("#objekt"));
+      // Bil stays as it was.
+      expect(screen.getByRole("region", { name: "Bil" })).toBeInTheDocument();
+      expect(await screen.findByRole("region", { name: "Arbetsobjekt" })).toBeInTheDocument();
+    });
+
+    it("Arbetsobjekt: a place added with its own shift length and distance, and Bil asked again", async () => {
+      renderPage();
+      const panel = await expand("Arbetsobjekt");
+      expect(within(panel).queryByRole("button", { name: "Ta bort Ordinarie" })).toBeNull();
+      await userEvent.click(within(panel).getByRole("button", { name: "Nytt objekt" }));
+      const form = within(panel).getByRole("form", { name: "Nytt objekt" });
+      // The first colour no other place has.
+      expect(within(form).getByRole("radio", { name: "Lila" })).toBeChecked();
+      await userEvent.type(within(form).getByLabelText("Namn"), "Lagret");
+      await userEvent.type(within(form).getByLabelText("Nummer i schemat"), "5551");
+      await userEvent.type(within(form).getByLabelText("Passtid (tim:min)"), "7:75");
+      await userEvent.type(within(form).getByLabelText("Sträcka, tur och retur (km)"), "31,5");
+      await userEvent.click(within(form).getByRole("button", { name: "Spara" }));
+      expect(within(form).getByRole("alert")).toHaveTextContent("Skriv passtiden som 7:40.");
+      expect(callsTo(fetchMock, "POST", "/work-sites")).toEqual([]);
+
+      const time = within(form).getByLabelText("Passtid (tim:min)");
+      await userEvent.clear(time);
+      await userEvent.type(time, "7:40");
+      const asked = callsTo(fetchMock, "GET", "/fuel").length;
+      await userEvent.click(within(form).getByRole("button", { name: "Spara" }));
+      await waitFor(() => expect(callsTo(fetchMock, "POST", "/work-sites")[0][1]).toEqual({ name: "Lagret", code: "5551", color: "purple", shiftMinutes: 460, kmPerShift: 31.5 }));
+      expect(await within(panel).findByText("7:40 per pass · 31,5 km tur och retur · 5551 i schemat")).toBeInTheDocument();
+      await waitFor(() => expect(callsTo(fetchMock, "GET", "/fuel").length).toBeGreaterThan(asked));
+    });
+
+    it("Arbetsobjekt: a place changed", async () => {
+      renderPage();
+      const panel = await expand("Arbetsobjekt");
+      await userEvent.click(within(panel).getByRole("button", { name: "Ändra Ordinarie" }));
+      const name = within(panel).getByLabelText("Namn");
+      expect(within(panel).getByLabelText("Passtid (tim:min)")).toHaveValue("8:00");
+      await userEvent.clear(name);
+      await userEvent.type(name, "Kontoret");
+      await userEvent.click(within(panel).getByRole("button", { name: "Spara" }));
+      await waitFor(() => expect(callsTo(fetchMock, "PATCH", "/work-sites/1")[0][1]).toEqual({ name: "Kontoret", code: null, color: "blue", shiftMinutes: 480, kmPerShift: 40 }));
     });
 
     it("Kontakter: a name changed", async () => {

@@ -88,6 +88,7 @@ export function dataRoutes(db: Db, info: { databasePath: string }) {
         pensionEntries: schema.pensionEntries,
         pensionFunds: schema.pensionFunds,
         taxReturns: schema.taxReturns,
+        workSites: schema.workSites,
         settings: schema.settings,
       };
       // Rent notices without their PDFs (those are in the database file itself).

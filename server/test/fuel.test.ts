@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { accounts, recurringIncome, transactions } from "../src/db/schema.js";
 import { getCategoryPathMap } from "../src/db/seed.js";
 import { buildOverview } from "../src/overview/overview.js";
+import { workByMonth } from "../src/work/shifts.js";
 import { addPrice, addReading, calibration, fuelUntilPayday, getFuelSettings, monthActuals, monthForecast, odometerCheck, setFuelSettings, setShiftDay, setShifts } from "../src/fuel/fuel.js";
 import { addMonths } from "../src/overview/dates.js";
 import { createApp } from "../src/app.js";
@@ -151,7 +152,7 @@ describe("this month", () => {
   it("marking days worked sets the month's number of shifts", () => {
     const db = freshDb({ seeded: true });
     setShiftDay(db, "2026-10-01", true);
-    expect(setShiftDay(db, "2026-10-02", true)).toEqual({ month: "2026-10", days: ["2026-10-01", "2026-10-02"], shifts: 2 });
+    expect(setShiftDay(db, "2026-10-02", true)).toMatchObject({ month: "2026-10", days: [{ date: "2026-10-01" }, { date: "2026-10-02" }], shifts: 2 });
     expect(setShiftDay(db, "2026-10-01", false).shifts).toBe(1);
   });
 });
@@ -177,7 +178,7 @@ describe("the overview", () => {
   it("after payday, also sets aside next month's fuel up to payday (with this month's shifts until next month's are entered)", () => {
     const db = setup();
     const f = fuelUntilPayday(db, "2026-09-26", "2026-10-24")!;
-    const oct = monthForecast(db, "2026-10", "2026-09-26", 14).forecast!;
+    const oct = monthForecast(db, "2026-10", "2026-09-26", workByMonth(db).get("2026-09")).forecast!;
     expect(f.next).toEqual({ month: "2026-10", amount: Math.round(oct.expectedFuel * (23 / 31)), estimated: true });
     expect(f.amount).toBe(f.thisMonth + f.next!.amount);
     setShifts(db, "2026-10", 8);

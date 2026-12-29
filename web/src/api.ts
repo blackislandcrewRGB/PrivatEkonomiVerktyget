@@ -1707,6 +1707,75 @@ export function shortDate(iso: string): string {
   return `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
 }
 
+// ---------- Arbetsobjekt ----------
+
+/** Tokens in tokens.css (--v2-site-…). The server has the same list. */
+export const SITE_COLORS = ["blue", "purple", "orange", "teal", "pink", "green"] as const;
+export type SiteColor = (typeof SITE_COLORS)[number];
+
+/** Where shifts are worked (GET /work-sites, the ordinary one first). */
+export interface WorkSite {
+  id: number;
+  name: string;
+  /** Its number in the employer's schedule. */
+  code: string | null;
+  color: SiteColor;
+  shiftMinutes: number;
+  /** Both ways. */
+  kmPerShift: number;
+  /** The shifts without a place are here. */
+  isDefault: boolean;
+}
+
+/** A day worked: where, and for how long. */
+export interface ShiftDay {
+  date: string;
+  siteId: number;
+  minutes: number;
+  km: number;
+}
+
+/** A month's shifts added up, each at its own length and distance. */
+export interface MonthWork {
+  shifts: number;
+  minutes: number;
+  km: number;
+  days: ShiftDay[];
+  lengths: { siteId: number; minutes: number; shifts: number }[];
+}
+
+/** The work schedule read, before it is saved (POST /work-sites/schedule without sites). */
+export interface SchedulePreview {
+  minutes: number;
+  months: {
+    month: string;
+    shifts: number;
+    minutes: number;
+    days: { date: string; code: string; minutes: number }[];
+    removed: string[];
+    added: string[];
+    /** Marked already, with another place or length. */
+    changed: { date: string; from: number; to: number }[];
+    /** Whole days sick: left unmarked. */
+    sick: string[];
+  }[];
+  codes: { code: string; shifts: number; minutes: number; siteId: number | null; suggested: number | null }[];
+}
+
+/** Per number in the schedule: the place's id, or a new place. */
+export type ScheduleSites = Record<string, number | { name: string; color: SiteColor; kmPerShift: number }>;
+
+/** Reads the schedule: without `sites` only a preview, with them it is saved. */
+export async function uploadSchedule<T = SchedulePreview>(file: File, sites?: ScheduleSites): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  if (sites) form.append("sites", JSON.stringify(sites));
+  const res = await fetch("/api/work-sites/schedule", { method: "POST", body: form });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(body.error ?? `${res.status} ${res.statusText}`);
+  return body as T;
+}
+
 // ---------- Pendling & bränsle ----------
 
 export interface FuelSettings {
@@ -1835,18 +1904,24 @@ export interface FuelOverview {
 export interface CommuteDeduction {
   settings: { ratePerMil: number; thresholds: Record<string, number>; marginalTax: number };
   oneWayKm: number;
+  /** Each place's own way. */
+  sites: { siteId: number; name: string; oneWayKm: number }[];
   conditions: { minOneWayKm: number; minTimeSavedHours: number };
   years: {
     year: string;
     shifts: number;
+    /** The average shift's. */
     milPerShift: number;
+    mil: number;
+    /** The shifts per place. */
+    sites: { siteId: number; name: string; shifts: number; milPerShift: number }[];
     gross: number;
     threshold: number;
     thresholdYear: string | null;
     deductible: number;
     taxEffect: number;
     shiftsToThreshold: number;
-    months: { month: string; shifts: number; days: string[] }[];
+    months: { month: string; shifts: number; mil: number; days: string[]; sites: { siteId: number; shifts: number }[] }[];
   }[];
   /** 2.1 from the tax returns, per year that has it. */
   declared: { year: string; amount: number }[];
@@ -2291,6 +2366,9 @@ export interface SalaryOverview {
   backtest: BacktestRow[];
   /** Pendling's shifts per month. */
   shifts: Record<string, number>;
+  /** What they add up to, and the places they are at. */
+  work: Record<string, MonthWork>;
+  sites: WorkSite[];
   /** Sick leave entered (hours per date), and the periods it makes up: a karensavdrag per period. */
   sickDays: SickDay[];
   sickPeriods: SickPeriod[];
@@ -2370,6 +2448,8 @@ export interface SalaryMonth {
   shifts: number | null;
   hoursFromShifts: number | null;
   effectiveHours: number;
+  /** Once the month's payslip is in: its hours worked, and the same hours as entered here. */
+  slip: { hours: number; worked: number } | null;
   /** The month's sick leave (part of the hours), and how many karensavdrag fall in it. */
   sick: { hours: number; karens: number; days: SickDay[] };
   /** From the days marked in Pendling, when the hours come from the shifts. */

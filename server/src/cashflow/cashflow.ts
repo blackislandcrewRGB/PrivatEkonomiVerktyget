@@ -7,7 +7,8 @@ import { addDays, addMonths, daysBetween, daysInMonth, dueDateIn, monthOf } from
 import { lastBankDayOfMonth } from "../calendar/bankDays.js";
 import { nearestDue } from "../recurring/link.js";
 import { cardInvoicePeriod, postedDaySql } from "../shared/settlement.js";
-import { getFuelSettings, monthForecast, shiftsByMonth } from "../fuel/fuel.js";
+import { getFuelSettings, monthForecast } from "../fuel/fuel.js";
+import { workByMonth } from "../work/shifts.js";
 import { getPartnerName, getSetting, setSetting } from "../settings.js";
 import { partnerOutstanding } from "../shared/settlement.js";
 import { categoryIdByKey } from "../db/seed.js";
@@ -402,11 +403,12 @@ function fuelPerDay(db: Db, today: string, horizon: string): ((date: string) => 
   const now = monthForecast(db, monthOf(today), today).forecast;
   if (!now) return null;
   const perMonth = new Map<string, number>();
-  const shifts = shiftsByMonth(db);
+  // A month without shifts yet borrows this month's.
+  const borrowed = workByMonth(db).get(monthOf(today));
   const daysLeft = daysBetween(today, `${monthOf(today)}-${String(daysInMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)))).padStart(2, "0")}`);
   perMonth.set(monthOf(today), daysLeft > 0 ? (now.remaining + now.expectedCongestion) / daysLeft : 0);
   for (let m = addMonths(monthOf(today), 1); m <= monthOf(horizon); m = addMonths(m, 1)) {
-    const f = monthForecast(db, m, today, shifts.get(m) ?? now.shifts).forecast!;
+    const f = monthForecast(db, m, today, borrowed).forecast!;
     perMonth.set(m, (f.expectedFuel + f.expectedCongestion) / daysInMonth(Number(m.slice(0, 4)), Number(m.slice(5, 7))));
   }
   return (date) => perMonth.get(monthOf(date)) ?? 0;

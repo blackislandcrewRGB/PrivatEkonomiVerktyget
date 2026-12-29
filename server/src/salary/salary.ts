@@ -1,13 +1,14 @@
 import { asc, desc, eq, isNotNull, lte } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { payslipLines, payslips, salaryConstants, salaryMonths, workShiftDays } from "../db/schema.js";
+import { payslipLines, payslips, salaryConstants, salaryMonths } from "../db/schema.js";
 import { previousBankDay } from "../calendar/bankDays.js";
 import { addMonths } from "../overview/dates.js";
 import { getSetting, setSetting } from "../settings.js";
 import { KNOWN_CODES, parsePayslip, parsePayslipPdf, PayslipError, type ParsedPayslip, type PayslipLine } from "./hogia.js";
 import { curveRate, tableTax, taxCurve } from "./tax.js";
 import { fromText, OB_CODES, rateFor, validateObLevels, type ObLevels } from "./agreement.js";
-import { shiftsByMonth } from "../fuel/fuel.js";
+import { defaultSite, updateSite } from "../work/sites.js";
+import { workByMonth, workedDays, type ShiftDay } from "../work/shifts.js";
 import { KARENS_SHARE, SICK_PAY_SHARE, listSickDays, sickOf, sickShiftExtra, type SickMonth } from "./sick.js";
 
 /**
@@ -39,7 +40,7 @@ export interface SalarySettings {
   taxColumn: number;
   /** The table year to use; null = the pay day's year (else the latest stored). */
   taxYear: number | null;
-  /** Hours per shift, for hours from Pendling's shifts. */
+  /** Hours per shift at the ordinary place (work_sites), not stored here. */
   shiftHours: number;
   /** The agreement's OB per level; the payslips' rates are used for a level not given here. */
   obLevels: ObLevels;
@@ -73,7 +74,7 @@ export const SALARY_DEFAULTS: SalarySettings = {
 };
 
 export function getSalarySettings(db: Db): SalarySettings {
-  return { ...SALARY_DEFAULTS, ...getSetting<Partial<SalarySettings>>(db, SETTINGS, {}) };
+  return { ...SALARY_DEFAULTS, ...getSetting<Partial<SalarySettings>>(db, SETTINGS, {}), shiftHours: defaultSite(db).shiftMinutes / 60 };
 }
 
 export function setSalarySettings(db: Db, patch: Record<string, unknown>): SalarySettings {
@@ -115,8 +116,14 @@ export function setSalarySettings(db: Db, patch: Record<string, unknown>): Salar
     if (patch.taxYear !== null && !(Number.isInteger(patch.taxYear) && (patch.taxYear as number) > 2000)) throw new Error("Tabellåret ska vara ett år.");
     s.taxYear = patch.taxYear as number | null;
   }
-  setSetting(db, SETTINGS, s);
-  return s;
+  if (patch.shiftHours !== undefined) updateSite(db, defaultSite(db).id, { shiftMinutes: Math.round(s.shiftHours * 60) });
+  store(db, s);
+  return getSalarySettings(db);
+}
+
+/** Without the shift length, which the ordinary place keeps. */
+function store(db: Db, { shiftHours: _hours, ...kept }: SalarySettings): void {
+  setSetting(db, SETTINGS, kept);
 }
 
 /** OB per level, from the latest payslip that had it: {code: {name, rate, source, month}}. */
@@ -238,7 +245,7 @@ export function deriveConstants(db: Db): { month: string; changes: { field: stri
   if (lags.length) {
     const lag = lags.every((l) => l === 1) ? 1 : lags.every((l) => l === 0) ? 0 : null;
     if (lag !== null && !s.lagManual) {
-      setSetting(db, SETTINGS, {
+      store(db, {
         ...getSalarySettings(db),
         lagMonths: lag,
         lagSource: `${lags.length} av ${lags.length} specar: raderna gäller ${lag === 1 ? "månaden före" : "samma månad som"} utbetalningen`,
@@ -633,47 +640,51 @@ export interface WeekOvertime {
  * none. A week across two months belongs to the month of its Thursday (as ISO
  * weeks do): an assumption until a payslip shows such a week.
  */
-export function weekOvertime(days: string[], month: string, shiftHours: number, limits: OvertimeLimits): { hours: number; weeks: WeekOvertime[] } {
+export function weekOvertime(days: Pick<ShiftDay, "date" | "minutes">[], month: string, limits: OvertimeLimits): { hours: number; weeks: WeekOvertime[] } {
   const perShiftCap = limits.shiftLimit ?? Infinity;
-  const byWeek = new Map<string, string[]>();
-  for (const d of days) byWeek.set(mondayOf(d), [...(byWeek.get(mondayOf(d)) ?? []), d]);
+  const byWeek = new Map<string, number[]>();
+  for (const d of days) byWeek.set(mondayOf(d.date), [...(byWeek.get(mondayOf(d.date)) ?? []), d.minutes / 60]);
   const weeks: WeekOvertime[] = [];
   for (const [monday, list] of [...byWeek].sort(([a], [b]) => a.localeCompare(b))) {
     const thursday = isoOf(utc(monday) + 3 * DAY_MS);
     if (thursday.slice(0, 7) !== month) continue;
-    const hours = list.length * Math.min(shiftHours, perShiftCap);
+    const hours = list.reduce((a, h) => a + Math.min(h, perShiftCap), 0);
     weeks.push({ from: monday, to: isoOf(utc(monday) + 6 * DAY_MS), shifts: list.length, hours, over: limits.weekLimit === null ? 0 : Math.max(0, hours - limits.weekLimit) });
   }
-  const perShift = limits.shiftLimit === null ? 0 : days.filter((d) => d.startsWith(month)).length * Math.max(0, shiftHours - limits.shiftLimit);
-  const hours = Math.round((weeks.reduce((a, w) => a + w.over, 0) + perShift) * 100) / 100;
-  return { hours, weeks: weeks.filter((w) => w.over > 0) };
+  const perShift = limits.shiftLimit === null ? 0 : days.filter((d) => d.date.startsWith(month)).reduce((a, d) => a + Math.max(0, d.minutes / 60 - limits.shiftLimit!), 0);
+  // Rounded once, at the end: shifts of 10:10 would add a hundredth a week.
+  const hours = round2(weeks.reduce((a, w) => a + w.over, 0) + perShift);
+  return { hours, weeks: weeks.map((w) => ({ ...w, hours: round2(w.hours), over: round2(w.over) })).filter((w) => w.over > 0) };
 }
 
 /** Every month with days marked: the overtime they give. */
 export function overtimeByMonth(db: Db): Record<string, { hours: number; weeks: WeekOvertime[] }> {
   const s = getSalarySettings(db);
-  const days = db.select().from(workShiftDays).all().map((d) => d.date);
-  const months = [...new Set(days.map((d) => d.slice(0, 7)))];
-  return Object.fromEntries(months.map((m) => [m, weekOvertime(days, m, s.shiftHours, s)]));
+  const days = workedDays(db);
+  const months = [...new Set(days.map((d) => d.date.slice(0, 7)))];
+  return Object.fromEntries(months.map((m) => [m, weekOvertime(days, m, s)]));
 }
 
 // ---------- Months entered ----------
 
 /** Every month with sick days: the sick hours added to its shifts' hours (see sickShiftExtra). */
 export function sickExtraByMonth(db: Db): Record<string, number> {
-  const marked = db.select().from(workShiftDays).all().map((d) => d.date);
+  const marked = workedDays(db).map((d) => d.date);
   const sick = listSickDays(db);
   const { shiftHours } = getSalarySettings(db);
+  const work = workByMonth(db);
   const months = [...new Set(sick.map((d) => d.date.slice(0, 7)))];
   return Object.fromEntries(
-    months.map((m) => [m, sickShiftExtra(sick.filter((d) => d.date.startsWith(m)), marked.filter((d) => d.startsWith(m)), shiftHours)]).filter(([, v]) => (v as number) > 0),
+    months.map((m) => [m, sickShiftExtra(sick.filter((d) => d.date.startsWith(m)), marked.filter((d) => d.startsWith(m)), shiftHours, work.get(m)?.shifts ?? null)]).filter(([, v]) => (v as number) > 0),
   );
 }
 
 export function listMonths(db: Db) {
   const s = getSalarySettings(db);
-  const shifts = shiftsByMonth(db);
-  const days = db.select().from(workShiftDays).all().map((d) => d.date);
+  const work = workByMonth(db);
+  const days = workedDays(db);
+  // The hours worked as the month's payslip has them, to check the shifts' against.
+  const slips = new Map(listPayslips(db).filter((p) => p.workMonth && p.hoursWorked !== null).map((p) => [p.workMonth!, p.hoursWorked!]));
   return db
     .select()
     .from(salaryMonths)
@@ -681,22 +692,24 @@ export function listMonths(db: Db) {
     .all()
     .map((r) => {
       // From Pendling's shifts when chosen and entered there; else the hours as entered.
-      const n = shifts.get(r.month);
+      const worked = work.get(r.month);
       // The vacation is part of the month's hours but not of its shifts.
       // With the days marked, the overtime per shift/week follows from them too.
-      const marked = days.filter((d) => d.startsWith(r.month));
+      const marked = days.filter((d) => d.date.startsWith(r.month)).map((d) => d.date);
       // Sick days left unmarked in Pendling (not commuting days) are shifts too: their hours are added to the shifts'.
       const sick = sickOf(db, r.month);
-      const unmarkedSick = sickShiftExtra(sick.days, marked, s.shiftHours);
-      const fromShifts = r.hoursMode === "shifts" && n !== undefined ? Math.round((n * s.shiftHours + r.vacationHours + unmarkedSick) * 100) / 100 : null;
-      const overtime = fromShifts !== null && marked.length && (s.shiftLimit !== null || s.weekLimit !== null) ? weekOvertime(days, r.month, s.shiftHours, s) : null;
+      const unmarkedSick = sickShiftExtra(sick.days, marked, s.shiftHours, worked?.shifts ?? null);
+      const fromShifts = r.hoursMode === "shifts" && worked ? round2(worked.minutes / 60 + r.vacationHours + unmarkedSick) : null;
+      const overtime = fromShifts !== null && marked.length && (s.shiftLimit !== null || s.weekLimit !== null) ? weekOvertime(days, r.month, s) : null;
       return {
         ...r,
         obHours: JSON.parse(r.obHours) as Record<string, number>,
-        shifts: n ?? null,
+        shifts: worked?.shifts ?? null,
         hoursFromShifts: fromShifts,
         sick,
         effectiveHours: fromShifts ?? r.hours,
+        // Of those, the hours worked, against the payslip's: a place with the wrong shift length shows here.
+        slip: slips.has(r.month) ? { hours: slips.get(r.month)!, worked: round2((fromShifts ?? r.hours) - r.vacationHours - sick.hours) } : null,
         overtimeFromDays: overtime,
         effectiveOvertimePassHours: overtime?.hours ?? r.overtimePassHours,
       };

@@ -1,19 +1,21 @@
 import { and, asc, eq, isNull, like, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { loadSplits } from "../splits.js";
-import { fuelPrices, odometerReadings, settings, transactions, workShiftDays, workShifts } from "../db/schema.js";
+import { fuelPrices, odometerReadings, settings, transactions, workShiftDays, workShifts, workSites } from "../db/schema.js";
 import { getCategoryPathMap } from "../db/seed.js";
 import { addDays, addMonths, daysBetween, daysInMonth } from "../overview/dates.js";
 import { nationalDieselPrice } from "../prices/diesel.js";
+import { defaultSite, updateSite } from "../work/sites.js";
+import { workByMonth, workedDays, type MonthWork, type ShiftDay } from "../work/shifts.js";
 import { fillsByTransaction, litresOf } from "./fills.js";
 
 // Pendling & bränsle: this month's fuel from the number of work shifts.
-//   expected = (shifts × km per shift + other km) × l/100 km / 100 × price per litre
+//   expected = (the shifts' km, each its place's + other km) × l/100 km / 100 × price per litre
 // The l/100 km is calibrated from past months' actual fuel purchases.
 // Money in öre, prices in öre per litre, distances in km.
 
 export interface FuelSettings {
-  /** Both ways, one shift. */
+  /** Both ways, one shift: the ordinary place's (work_sites), not stored here. */
   kmPerShift: number;
   otherKmPerMonth: number;
   /** The table value, used until there is a calibrated one (or always, with useCalibrated off). */
@@ -56,7 +58,7 @@ export function getFuelSettings(db: Db): FuelSettings & { fuelCategoryId: number
   } catch {
     stored = {};
   }
-  const s = { ...FUEL_DEFAULTS, ...stored };
+  const s = { ...FUEL_DEFAULTS, ...stored, kmPerShift: defaultSite(db).kmPerShift };
   return { ...s, fuelCategoryId: s.categoryId ?? getCategoryPathMap(db).get("Bil/Drivmedel") ?? null };
 }
 
@@ -90,7 +92,9 @@ export function setFuelSettings(db: Db, patch: Record<string, unknown>): FuelSet
     if (patch.categoryId !== null && !Number.isInteger(patch.categoryId)) throw new FuelError("Ogiltig kategori.");
     next.categoryId = patch.categoryId as number | null;
   }
-  const json = JSON.stringify(next);
+  if (next.kmPerShift !== current.kmPerShift) updateSite(db, defaultSite(db).id, { kmPerShift: next.kmPerShift });
+  const { kmPerShift: _km, ...kept } = next;
+  const json = JSON.stringify(kept);
   db.insert(settings).values({ key: KEY, value: json }).onConflictDoUpdate({ target: settings.key, set: { value: json } }).run();
   return next;
 }
@@ -113,22 +117,25 @@ export function setShifts(db: Db, month: string, shifts: number | null): void {
   db.insert(workShifts).values({ month, shifts, updatedAt: at }).onConflictDoUpdate({ target: workShifts.month, set: { shifts, updatedAt: at } }).run();
 }
 
-export function shiftDays(db: Db, month: string): string[] {
-  return db
-    .select()
-    .from(workShiftDays)
-    .where(like(workShiftDays.date, `${month}-%`))
-    .orderBy(asc(workShiftDays.date))
-    .all()
-    .map((r) => r.date);
+export function shiftDays(db: Db, month: string): ShiftDay[] {
+  return workedDays(db, month);
 }
 
-/** Marks a day worked or not; the month's count becomes the number of marked days. */
-export function setShiftDay(db: Db, date: string, on: boolean): { month: string; days: string[]; shifts: number } {
+/**
+ * Marks a day worked or not; the month's count becomes the number of marked
+ * days. `at` is where (the ordinary place without one) and how long, when it
+ * wasn't the place's usual shift.
+ */
+export function setShiftDay(db: Db, date: string, on: boolean, at: { siteId?: number | null; minutes?: number | null } = {}): { month: string; days: ShiftDay[]; shifts: number } {
   if (!isDate(date)) throw new FuelError("Datum ska vara ÅÅÅÅ-MM-DD.");
+  const site = at.siteId == null ? defaultSite(db) : db.select().from(workSites).where(eq(workSites.id, at.siteId)).get();
+  if (!site) throw new FuelError("Objektet finns inte.");
+  const minutes = at.minutes ?? null;
+  if (minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 24 * 60)) throw new FuelError("Passtiden ska vara mellan 0:01 och 24:00.");
+  const row = { siteId: site.isDefault ? null : site.id, minutes };
   return db.transaction((txn) => {
     const tx = txn as unknown as Db;
-    if (on) tx.insert(workShiftDays).values({ date }).onConflictDoNothing().run();
+    if (on) tx.insert(workShiftDays).values({ date, ...row }).onConflictDoUpdate({ target: workShiftDays.date, set: row }).run();
     else tx.delete(workShiftDays).where(eq(workShiftDays.date, date)).run();
     const month = monthOf(date);
     const days = shiftDays(tx, month);
@@ -247,9 +254,12 @@ const spent = (rows: FuelPurchase[]) => rows.filter((r) => !r.trip).reduce((s, r
 
 // ---------- the model ----------
 
-export function monthKm(s: FuelSettings, shifts: number): number {
-  return shifts * s.kmPerShift + s.otherKmPerMonth;
+export function monthKm(s: FuelSettings, work: Pick<MonthWork, "km">): number {
+  return Math.round((work.km + s.otherKmPerMonth) * 100) / 100;
 }
+
+/** The distance of a month's average shift; the ordinary place's without any. */
+const kmPerShiftOf = (s: FuelSettings, work: MonthWork | undefined) => (work && work.shifts > 0 ? work.km / work.shifts : s.kmPerShift);
 
 export interface MonthActual {
   month: string;
@@ -291,7 +301,7 @@ export interface MonthActual {
  */
 export function monthActuals(db: Db, from: string, to: string): MonthActual[] {
   const s = getFuelSettings(db);
-  const shifts = shiftsByMonth(db);
+  const work = workByMonth(db);
   const prices = listPrices(db);
   const fills = fillsByTransaction(db);
   const purchases = fuelPurchases(db, s.fuelCategoryId, monthStart(from), monthEnd(to));
@@ -299,8 +309,8 @@ export function monthActuals(db: Db, from: string, to: string): MonthActual[] {
   for (let m = from; m <= to; m = addMonths(m, 1)) {
     const rows = purchases.filter((p) => monthOf(p.date) === m);
     const counted = rows.filter((r) => !r.trip);
-    const n = shifts.get(m) ?? null;
-    const km = n === null ? null : monthKm(s, n);
+    const worked = work.get(m);
+    const km = worked ? monthKm(s, worked) : null;
     const cost = spent(rows);
     const atEnd = priceOn(prices, monthEnd(m));
     let litres: number | null = null;
@@ -327,7 +337,7 @@ export function monthActuals(db: Db, from: string, to: string): MonthActual[] {
     const orePerKm = km && cost > 0 ? cost / km : null;
     out.push({
       month: m,
-      shifts: n,
+      shifts: worked?.shifts ?? null,
       km,
       spent: cost,
       trips: rows.filter((r) => r.trip).reduce((a, r) => a + r.amount, 0),
@@ -338,7 +348,7 @@ export function monthActuals(db: Db, from: string, to: string): MonthActual[] {
       priceLater: later,
       orePerKm,
       l100: km && litres !== null && cost > 0 ? (litres / km) * 100 : null,
-      perShift: orePerKm !== null ? Math.round(orePerKm * s.kmPerShift) + s.congestionPerShift : null,
+      perShift: orePerKm !== null ? Math.round(orePerKm * kmPerShiftOf(s, worked)) + s.congestionPerShift : null,
     });
   }
   return out;
@@ -463,17 +473,18 @@ export function forecastPrice(db: Db, today: string, categoryId: number | null):
   };
 }
 
-/** The cost of a month from its shifts, at today's consumption and price. */
-export function monthForecast(db: Db, month: string, today: string, shiftsOverride?: number): ForecastResult {
+/** The cost of a month from its shifts (or `borrowed`, while it has none entered), at today's consumption and price. */
+export function monthForecast(db: Db, month: string, today: string, borrowed?: MonthWork): ForecastResult {
   const s = getFuelSettings(db);
   if (s.fuelCategoryId === null) return { forecast: null, missing: "category" };
-  const shifts = shiftsOverride ?? shiftsByMonth(db).get(month);
-  if (shifts === undefined) return { forecast: null, missing: "shifts" };
+  const work = workByMonth(db).get(month) ?? borrowed;
+  if (!work) return { forecast: null, missing: "shifts" };
+  const shifts = work.shifts;
   const price = forecastPrice(db, today, s.fuelCategoryId);
   if (!price) return { forecast: null, missing: "price" };
   const cal = s.useCalibrated ? calibration(db, today) : null;
   const consumption = cal?.l100 ?? s.baseConsumption;
-  const km = monthKm(s, shifts);
+  const km = monthKm(s, work);
   const expectedFuel = Math.round((km * consumption * price.price) / 100);
   const bought = month <= monthOf(today) ? spent(fuelPurchases(db, s.fuelCategoryId, monthStart(month), month === monthOf(today) ? today : monthEnd(month))) : 0;
   return {
@@ -488,7 +499,7 @@ export function monthForecast(db: Db, month: string, today: string, shiftsOverri
       expectedCongestion: shifts * s.congestionPerShift,
       spent: bought,
       remaining: Math.max(0, expectedFuel - bought),
-      perShift: Math.round((s.kmPerShift * consumption * price.price) / 100) + s.congestionPerShift,
+      perShift: Math.round((kmPerShiftOf(s, work) * consumption * price.price) / 100) + s.congestionPerShift,
     },
   };
 }
@@ -507,8 +518,9 @@ export function fuelUntilPayday(db: Db, today: string, payday: string | null) {
   let next: { month: string; amount: number; estimated: boolean } | null = null;
   if (payday && monthOf(payday) > month) {
     const m = addMonths(month, 1);
-    const own = shiftsByMonth(db).get(m);
-    const nf = monthForecast(db, m, today, own ?? f.shifts).forecast!;
+    const work = workByMonth(db);
+    const own = work.get(m);
+    const nf = monthForecast(db, m, today, work.get(month)).forecast!;
     const days = daysBetween(monthStart(m), payday);
     const share = Math.min(1, Math.max(0, days / daysInMonth(Number(m.slice(0, 4)), Number(m.slice(5, 7)))));
     next = { month: m, amount: Math.round((nf.expectedFuel + nf.expectedCongestion) * share), estimated: own === undefined };
@@ -539,7 +551,7 @@ export function odometerCheck(db: Db): OdometerCheck | null {
   const from = readings[0];
   const to = readings[readings.length - 1];
   const s = getFuelSettings(db);
-  const shifts = shiftsByMonth(db);
+  const work = workByMonth(db);
   const missing: string[] = [];
   let shiftKm = 0;
   let monthsWorth = 0;
@@ -549,9 +561,9 @@ export function odometerCheck(db: Db): OdometerCheck | null {
     const end = m === monthOf(to.date) ? to.date : addDays(monthEnd(m), 1);
     const share = daysBetween(start, end) / daysInMonth(Number(m.slice(0, 4)), Number(m.slice(5, 7)));
     if (share <= 0) continue;
-    const n = shifts.get(m);
-    if (n === undefined) missing.push(m);
-    else shiftKm += n * s.kmPerShift * share;
+    const worked = work.get(m);
+    if (!worked) missing.push(m);
+    else shiftKm += worked.km * share;
     monthsWorth += share;
   }
   const actualKm = to.km - from.km;

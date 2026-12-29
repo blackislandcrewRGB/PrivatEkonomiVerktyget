@@ -12,6 +12,8 @@ import { dm, kr } from "../overview/format";
 
 const input = "h-8 rounded-[9px] border border-neutral-bar/70 bg-card px-2 text-sm text-ink outline-none focus:border-accent";
 const mil = (v: number) => v.toLocaleString("sv-SE", { maximumFractionDigits: 1 });
+/** A shift's way can have a hundredth of a mil in it (31,5 km = 3,15 mil). */
+const mil2 = (v: number) => v.toLocaleString("sv-SE", { maximumFractionDigits: 2 });
 const krPerMil = (ore: number) => `${(ore / 100).toLocaleString("sv-SE", { maximumFractionDigits: 2 })} kr/mil`;
 const percent = (v: number) => `${(v * 100).toLocaleString("sv-SE", { maximumFractionDigits: 1 })} %`;
 const monthName = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString("sv-SE", { month: "long" });
@@ -22,13 +24,13 @@ const signed = (ore: number) => (ore === 0 ? "±0 kr" : `${ore > 0 ? "+" : "−"
 
 /**
  * Pendling › Reseavdrag: per income year the deductible amount so far
- * (shifts × mil per shift × the flat rate, less the year's threshold), the tax it
+ * (the shifts' mil, each its place's, × the flat rate, less the year's threshold), the tax it
  * saves at my marginal tax, a bar of how much of the amount the threshold
  * takes, the conditions, and the shifts per month as the basis for the tax
  * return ('Underlag per månad', folded out in the card). Rate, thresholds and
  * marginal tax are editable here.
  */
-export function Deduction() {
+export function Deduction({ version }: { /** Read again when this changes: the shifts are what it is made of. */ version?: unknown }) {
   const [data, setData] = useState<CommuteDeduction | null>(null);
   const [year, setYear] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -37,7 +39,7 @@ export function Deduction() {
   const load = useCallback(() => getJson<CommuteDeduction>("/fuel/deduction").then(setData, () => setData(null)), []);
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
   if (!data?.years.length) return null;
   const y = data.years.find((x) => x.year === year) ?? data.years[0];
   const s = data.settings;
@@ -71,11 +73,17 @@ export function Deduction() {
   };
 
   const bar = thresholdBar(y.gross, y.threshold);
-  const okDistance = data.oneWayKm >= data.conditions.minOneWayKm;
+  // Each place on its own, once there is more than one.
+  const ways = data.sites.length > 1 ? data.sites : [{ siteId: 0, name: "", oneWayKm: data.oneWayKm }];
+  const okDistance = ways.every((w) => w.oneWayKm >= data.conditions.minOneWayKm);
+  const several = y.sites.length > 1;
+  const nameOf = (id: number) => data.sites.find((x) => x.siteId === id)?.name ?? "";
+  const perSite = (m: (typeof y.months)[number]) => m.sites.map((x) => `${nameOf(x.siteId)} ${mil(x.shifts)}`).join(", ");
+  const dec = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
   const thisYear = y.year === String(new Date().getFullYear());
   const csvRows = () => [
-    ...y.months.map((m) => [m.month, m.shifts, m.days.join(" "), String(Math.round(m.shifts * y.milPerShift * 10) / 10).replace(".", ",")]),
-    ["Totalt", y.shifts, "", String(Math.round(y.shifts * y.milPerShift * 10) / 10).replace(".", ",")],
+    ...y.months.map((m) => [m.month, m.shifts, m.days.join(" "), dec(m.mil), ...(several ? [perSite(m)] : [])]),
+    ["Totalt", y.shifts, "", dec(y.mil), ...(several ? [""] : [])],
   ];
 
   return (
@@ -164,7 +172,7 @@ export function Deduction() {
           <div className="space-y-1.5" data-threshold={bar.reached ? "over" : "under"}>
             <p className="flex flex-wrap justify-between gap-x-3 text-[11px] text-ink-2">
               <span className="tabular-nums">
-                {y.shifts} pass × {mil(y.milPerShift)} mil × {krPerMil(s.ratePerMil)} = {kr(y.gross)}
+                {several ? `(${y.sites.map((x) => `${mil(x.shifts)} × ${mil2(x.milPerShift)}`).join(" + ")}) mil` : `${y.shifts} pass × ${mil2(y.milPerShift)} mil`} × {krPerMil(s.ratePerMil)} = {kr(y.gross)}
               </span>
               <span className="tabular-nums">
                 tröskel {kr(y.threshold)}
@@ -215,8 +223,8 @@ export function Deduction() {
       <p className="flex items-start gap-1.5 text-[11px] text-ink-2">
         {okDistance && <Check className="mt-px size-3.5 shrink-0 text-positive-text" aria-hidden />}
         <span>
-          Villkor: minst {data.conditions.minOneWayKm} km enkel väg (du har {mil(data.oneWayKm)} km) och minst {data.conditions.minTimeSavedHours} timmars tidsvinst per dag jämfört med
-          kollektivtrafik. Tidsvinsten kontrollerar du själv.
+          Villkor: minst {data.conditions.minOneWayKm} km enkel väg (du har {ways.map((w) => `${mil(w.oneWayKm)} km${w.name ? ` till ${w.name}` : ""}`).join(", ")}) och minst {data.conditions.minTimeSavedHours} timmars tidsvinst per dag jämfört med
+          kollektivtrafik. Tidsvinsten kontrollerar du själv{ways.length > 1 && ", för varje objekt"}.
         </span>
       </p>
 
@@ -225,7 +233,7 @@ export function Deduction() {
           Underlag per månad <ChevronRight className={cn("size-3.5 transition-transform", basis && "rotate-90")} aria-hidden />
         </button>
         <span className="flex items-center gap-1 text-ink-3">
-          <button type="button" onClick={() => downloadCsv(`reseavdrag-${y.year}`, ["Månad", "Pass", "Dagar", "Mil"], csvRows())} className="inline-flex items-center gap-1 font-semibold text-accent hover:underline" title="Ladda ner underlaget som CSV (semikolon, decimalkomma)">
+          <button type="button" onClick={() => downloadCsv(`reseavdrag-${y.year}`, ["Månad", "Pass", "Dagar", "Mil", ...(several ? ["Pass per objekt"] : [])], csvRows())} className="inline-flex items-center gap-1 font-semibold text-accent hover:underline" title="Ladda ner underlaget som CSV (semikolon, decimalkomma)">
             <ArrowDown className="size-3.5" aria-hidden /> CSV
           </button>
           ·
@@ -247,13 +255,16 @@ export function Deduction() {
                 <tr key={m.month} className="border-t border-hairline">
                   <td className="py-1.5 pr-3 first-letter:uppercase">{monthName(m.month)}</td>
                   <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums">{m.shifts} pass</td>
-                  <td className="py-1.5 text-[11px] text-ink-3">{m.days.length ? m.days.map(dm).join(", ") : ""}</td>
+                  <td className="py-1.5 text-[11px] text-ink-3">
+                    {several && <span className="block text-ink-2 tabular-nums">{perSite(m)}</span>}
+                    {m.days.map(dm).join(", ")}
+                  </td>
                 </tr>
               ))}
               <tr className="border-t border-hairline font-semibold">
                 <td className="py-1.5 pr-3">Totalt</td>
                 <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums">{y.shifts} pass</td>
-                <td className="py-1.5 text-[11px] font-normal text-ink-3">{mil(y.shifts * y.milPerShift)} mil</td>
+                <td className="py-1.5 text-[11px] font-normal text-ink-3">{mil(y.mil)} mil</td>
               </tr>
             </tbody>
           </table>
