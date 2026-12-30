@@ -244,17 +244,21 @@ export async function syncBanks(
           );
         // A sync that brings nothing new leaves no import in the history.
         let core = run(true);
-        if (!dryRun && (core.rowsNew > 0 || core.rowsLinked > 0)) {
-          core = run(false);
-          if (core.importId !== null) {
-            const ids = db
-              .select({ id: transactions.id })
-              .from(transactions)
-              .where(eq(transactions.importId, core.importId))
-              .all()
-              .map((x) => x.id);
-            r.transfersPaired = pairUnreferencedTransfers(db, ids, normalizeForMatch);
+        if (!dryRun) {
+          let ids: number[] = [];
+          if (core.rowsNew > 0 || core.rowsLinked > 0) {
+            core = run(false);
+            if (core.importId !== null) {
+              ids = db
+                .select({ id: transactions.id })
+                .from(transactions)
+                .where(eq(transactions.importId, core.importId))
+                .all()
+                .map((x) => x.id);
+            }
           }
+          // Also when nothing new came: two sides left loose by an earlier sync.
+          r.transfersPaired = pairUnreferencedTransfers(db, ids, normalizeForMatch, today);
         }
         r.rowsNew = core.rowsNew;
         r.rowsLinked = core.rowsLinked;

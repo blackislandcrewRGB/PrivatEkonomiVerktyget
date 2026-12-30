@@ -140,13 +140,13 @@ const UNREFERENCED_LOOKBACK_DAYS = 14;
  * twice in a day gives two of each: they pair one to one, closest date first,
  * as long as both sides have equally many. More on one side than the other, or
  * a match on two accounts, is left alone: which one it is can't be told.
- * Called with the ids just brought in; goes through what is still loose from
- * two weeks before them, so rows left over from an earlier sync pair as well.
+ * Called after every sync with the ids it brought in, if any; goes through
+ * what is still loose from two weeks before them (or before `today`), so rows
+ * left over from an earlier sync pair even when nothing new has come.
  * Both get each other's account and become own transfers (rows edited by
  * hand only get the account), then pair as usual.
  */
-export function pairUnreferencedTransfers(db: Db, ids: readonly number[], normalize: (s: string) => string): number {
-  if (!ids.length) return 0;
+export function pairUnreferencedTransfers(db: Db, ids: readonly number[], normalize: (s: string) => string, today: string): number {
   const bankIds = new Set(db.select().from(accounts).where(eq(accounts.kind, "bank")).all().map((a) => a.id));
   const categoryById = new Map(db.select().from(categories).all().map((c) => [c.id, c]));
   const ownTransferId = categoryIdByKey(db, "own_transfer") ?? null;
@@ -165,7 +165,7 @@ export function pairUnreferencedTransfers(db: Db, ids: readonly number[], normal
       .run();
   };
 
-  const first = Math.min(...ids.map((id) => db.select({ date: transactions.bookingDate }).from(transactions).where(eq(transactions.id, id)).get()).map((r) => (r ? dayOf(r.date) : Infinity)));
+  const first = Math.min(dayOf(today), ...ids.map((id) => db.select({ date: transactions.bookingDate }).from(transactions).where(eq(transactions.id, id)).get()).map((r) => (r ? dayOf(r.date) : Infinity)));
   const all = db
     .select()
     .from(transactions)

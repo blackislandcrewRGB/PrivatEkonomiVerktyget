@@ -19,7 +19,7 @@ function setup() {
     const ids = rows.map(([account, date, amount, text = TEXT]) =>
       db.insert(transactions).values({ source: "enable_banking", accountId: account, bookingDate: date, descriptionRaw: text, descriptionClean: text, amount, fingerprint: `t${++n}` }).returning().get().id,
     );
-    pairUnreferencedTransfers(db, ids, (s) => s.toLowerCase());
+    pairUnreferencedTransfers(db, ids, (s) => s.toLowerCase(), "2026-12-30");
     return ids;
   };
   const get = (id: number) => db.select().from(transactions).where(eq(transactions.id, id)).get()!;
@@ -57,6 +57,17 @@ describe("transfers between my accounts without an account number", () => {
     );
     sync([privat, "2026-12-30", -14_100, "EXEMPELBUTIKEN"]);
     expect(ids.map((id) => get(id).isTransfer)).toEqual([true, true, true, true]);
+  });
+
+  it("left over rows pair when a sync brings nothing, but not ones older than two weeks", () => {
+    const { db, privat, espar, get } = setup();
+    const add = (account: number, date: string, amount: number) =>
+      db.insert(transactions).values({ source: "enable_banking", accountId: account, bookingDate: date, descriptionRaw: TEXT, descriptionClean: TEXT, amount, fingerprint: `${account}${date}${amount}` }).returning().get().id;
+    const late = [add(privat, "2026-12-29", 50_000), add(espar, "2026-12-29", -50_000)];
+    const old = [add(privat, "2026-12-01", 50_000), add(espar, "2026-12-01", -50_000)];
+    expect(pairUnreferencedTransfers(db, [], (s) => s.toLowerCase(), "2026-12-30")).toBe(1);
+    expect(late.map((id) => get(id).isTransfer)).toEqual([true, true]);
+    expect(old.map((id) => get(id).isTransfer)).toEqual([false, false]);
   });
 
   it("another text, or a row of my own hand, isn't turned into a transfer", () => {

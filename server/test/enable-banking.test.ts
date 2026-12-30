@@ -447,6 +447,14 @@ describe("Enable Banking: the rows", () => {
     expect(report.connections[0].accounts.reduce((s, a) => s + a.transfersPaired, 0)).toBe(1);
     const rows = db.select().from(transactions).all();
     expect(rows.every((r) => r.isTransfer && r.transferPairId !== null)).toBe(true);
+
+    // Left loose by an earlier version: the next sync pairs them though it brings nothing new.
+    db.update(transactions).set({ isTransfer: false, transferPairId: null, counterAccountId: null, categoryId: null }).run();
+    const now = new Date("2026-09-18T12:00:00");
+    expect((await syncBanks(db, client, settings, { dryRun: true, now })).connections[0].accounts.map((a) => a.transfersPaired)).toEqual([0, 0]);
+    const again = await syncBanks(db, client, settings, { now });
+    expect(again.connections[0].accounts.map((a) => [a.rowsNew, a.transfersPaired])).toEqual([[0, 1], [0, 0]]);
+    expect(db.select().from(transactions).all().every((r) => r.isTransfer && r.transferPairId !== null)).toBe(true);
   });
 
   it("links on day and amount when the texts differ, if only one row on each side has them", () => {
