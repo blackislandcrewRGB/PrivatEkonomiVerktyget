@@ -444,6 +444,8 @@ export interface RecurringExpense extends ExpenseSchedule {
   skippedPeriods: string[];
   /** A subscription to be cancelled before it draws again: Vakt asks in time, every period. */
   remindBeforeCharge: boolean;
+  /** May be drawn more than once a month: all its charges count, and a month is their sum. */
+  severalPerMonth: boolean;
   billingCycle: "monthly" | "yearly";
   yearlyAvailable: boolean;
   boundUntil: string | null;
@@ -1176,6 +1178,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly details: string[] = [],
+    /** What kind of error, when the view does something about it. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -1277,7 +1281,7 @@ export async function sendJson<T>(
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new ApiError(data.error ?? `${res.status} ${res.statusText}`, [], data.code);
   return data as T;
 }
 
@@ -1411,7 +1415,7 @@ export interface Overview {
     ageDays: number | null;
     stale: boolean;
     /** A card's debt worked out from its invoice (null: the balance as stored). */
-    debt: { amountOre: number; unpaid: number; since: number; settledTo: string; dueDate: string; invoicePaid: boolean; lastPurchase: string | null } | null;
+    debt: { amountOre: number; unpaid: number; since: number; paidSince: number; settledTo: string; dueDate: string; invoicePaid: boolean; lastPurchase: string | null } | null;
     invoice: InvoiceStatus | null;
     /** The latest invoice was imported (PDF): no need to enter it by hand. */
     invoiceImported: boolean;

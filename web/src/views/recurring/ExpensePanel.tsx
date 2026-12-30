@@ -62,6 +62,7 @@ export type ExpensePatch = Partial<
     | "paused"
     | "lastPeriod"
     | "remindBeforeCharge"
+    | "severalPerMonth"
     | "partOfId"
     | "currency"
     | "foreignAmount"
@@ -92,6 +93,7 @@ export const NEW_EXPENSE: ExpensePatch = {
   note: null,
   paused: false,
   remindBeforeCharge: false,
+  severalPerMonth: false,
   partOfId: null,
 };
 
@@ -606,7 +608,7 @@ function Fields({
             className={input}
             value={v.partOfId ?? ""}
             disabled={hasParts}
-            onChange={(e) => commit({ partOfId: e.target.value ? Number(e.target.value) : null })}
+            onChange={(e) => commit({ partOfId: e.target.value ? Number(e.target.value) : null, ...(e.target.value && v.severalPerMonth ? { severalPerMonth: false } : {}) })}
           >
             <option value="">Egen dragning</option>
             {owners.map((o) => (
@@ -662,6 +664,15 @@ function Fields({
           <p className="mt-1 text-xs text-muted">Dagen den förnyas eller ska vara betald. En dragning från 45 dagar före till 10 dagar efter räknas till det året.</p>
         )}
       </Field>
+      {v.billingCycle !== "yearly" && v.partOfId == null && !hasParts && (
+        <Field label="Dragningar">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={!!v.severalPerMonth} onChange={(e) => commit({ severalPerMonth: e.target.checked })} />
+            <span className="text-muted">Kan dras flera gånger i månaden</span>
+          </label>
+          {v.severalPerMonth && <p className="mt-1 text-xs text-muted">Alla dragningar med matchningstexten räknas hit, oavsett dag, och beloppet är vad de blir tillsammans på en månad.</p>}
+        </Field>
+      )}
       {v.billingCycle !== "yearly" && (
         <Field label="Påminn">
           <label className="flex flex-wrap items-center gap-2">
@@ -813,7 +824,7 @@ function Fields({
               { value: "yearly", label: "Årsvis" },
             ]}
             value={v.billingCycle ?? "monthly"}
-            onChange={(billingCycle) => commit({ billingCycle })}
+            onChange={(billingCycle) => commit({ billingCycle, ...(billingCycle === "yearly" && v.severalPerMonth ? { severalPerMonth: false } : {}) })}
           />
           <label className="flex items-center gap-1.5 text-xs text-muted">
             <input type="checkbox" checked={!!v.yearlyAvailable} onChange={(e) => commit({ yearlyAvailable: e.target.checked })} />

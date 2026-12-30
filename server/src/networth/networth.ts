@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { accounts, statements, transactions } from "../db/schema.js";
 import { cardInvoices, type InvoiceStatus } from "../overview/overview.js";
@@ -133,11 +133,45 @@ function spentAfter(db: Db, accountId: number, from: string, on: string): number
  * its own invoices and often has no statement row at all, so the last settled
  * point is the end of the newest invoice period a payment has landed for.
  */
-/** A card's debt worked out from its latest invoice: what is still unpaid on it, and what has been bought since. */
+/** Payments are matched to an invoice within a krona. */
+const PAYMENT_TOLERANCE = 100;
+/** A payment this near the amount of an invoice ticked off by hand is that invoice's (a reminder fee came on top). */
+const TICKED_OFF_TOLERANCE = 0.05;
+
+interface CardPayment {
+  date: string;
+  amount: number;
+}
+
+/**
+ * What has been paid to a card after a day, by the bank's rows or the card's
+ * own ('Inbetalning'), whichever has seen more: they are two views of the
+ * same payments, and either can be behind.
+ */
+function paymentsAfter(db: Db, cardId: number, from: string, on: string): CardPayment[] {
+  const inWindow = and(sql`${transactions.bookingDate} > ${from}`, sql`${transactions.bookingDate} <= ${on}`, isNull(transactions.deletedAt));
+  const amounts = (where: ReturnType<typeof and>) =>
+    db
+      .select({ date: transactions.bookingDate, amount: transactions.amount })
+      .from(transactions)
+      .where(and(inWindow, where))
+      .orderBy(asc(transactions.bookingDate), asc(transactions.id))
+      .all()
+      .map((t) => ({ date: t.date, amount: Math.abs(t.amount) }));
+  const bankSide = amounts(and(eq(transactions.counterAccountId, cardId), sql`${transactions.amount} < 0`));
+  const cardSide = amounts(and(eq(transactions.accountId, cardId), eq(transactions.isTransfer, true), sql`${transactions.amount} > 0`));
+  return total(cardSide) > total(bankSide) ? cardSide : bankSide;
+}
+
+const total = (payments: CardPayment[]) => payments.reduce((s, p) => s + p.amount, 0);
+
+/** A card's debt worked out from its latest invoice: what is still unpaid on it, what has been bought since, less what has been paid since. */
 export interface InvoiceDebt {
   amountOre: number;
   unpaid: number;
   since: number;
+  /** Paid beyond the invoice: later invoices, paid without having been read in. */
+  paidSince: number;
   /** The last day the invoice covers: purchases after it are the next invoice's. */
   settledTo: string;
   dueDate: string;
@@ -154,14 +188,34 @@ export function invoiceDebt(db: Db, cardId: number, invoice: InvoiceStatus, on: 
   // Ticked off by hand counts as paid even when no payment row shows it:
   // the money left some account the tool doesn't follow.
   const invoicePaid = invoice.status === "paid";
-  const unpaid = invoicePaid ? 0 : Math.max(0, invoice.amountDue - invoice.paidAmount);
+  const payments = paymentsAfter(db, cardId, settledTo, on);
+  const paid = total(payments);
+  const left = Math.max(0, invoice.amountDue - paid);
+  const unpaid = invoicePaid || left <= PAYMENT_TOLERANCE ? 0 : left;
   const since = spentAfter(db, cardId, settledTo, on);
+  // Every later payment is a later invoice's, also when that invoice was never
+  // read in: without them the debt grows by every month's purchases for good.
+  // Never past what had been bought by the day it was paid: a payment for
+  // purchases that aren't read in yet (Mastercard's come with its invoice) says
+  // nothing of those made after it.
+  // An invoice ticked off by hand has none of them, unless one is about its amount.
+  const unseen = invoice.paidBy === "manual" && !payments.some((p) => Math.abs(p.amount - invoice.amountDue) <= Math.max(PAYMENT_TOLERANCE, invoice.amountDue * TICKED_OFF_TOLERANCE));
+  let toInvoice = unseen ? invoice.paidAmount : invoice.amountDue;
+  let covered = 0;
+  for (const p of payments) {
+    const own = Math.min(toInvoice, p.amount);
+    const rest = p.amount - own;
+    toInvoice -= own;
+    if (toInvoice <= PAYMENT_TOLERANCE) toInvoice = 0;
+    if (rest > (own > 0 ? PAYMENT_TOLERANCE : 0)) covered += Math.min(rest, Math.max(0, spentAfter(db, cardId, settledTo, p.date) - covered));
+  }
+  const paidSince = Math.min(covered, Math.max(0, since));
   const last = db
     .select({ day: sql<string | null>`max(${postedDaySql})` })
     .from(transactions)
     .where(and(eq(transactions.accountId, cardId), sql`${postedDaySql} > ${settledTo}`, sql`${postedDaySql} <= ${on}`, eq(transactions.isTransfer, false), isNull(transactions.deletedAt)))
     .get();
-  return { amountOre: unpaid + since, unpaid, since, settledTo, dueDate: invoice.dueDate, nextPeriodTo: statement.nextPeriodTo, invoicePaid, lastPurchase: last?.day ?? null };
+  return { amountOre: unpaid + since - paidSince, unpaid, since, paidSince, settledTo, dueDate: invoice.dueDate, nextPeriodTo: statement.nextPeriodTo, invoicePaid: invoicePaid || unpaid === 0, lastPurchase: last?.day ?? null };
 }
 
 /**
@@ -169,7 +223,8 @@ export function invoiceDebt(db: Db, cardId: number, invoice: InvoiceStatus, on: 
  * last invoice on its pay day, and each purchase since on the pay day of the
  * invoice its posting day lands on (as the cash flow counts them). A
  * Mastercard the cash flow has no next invoice for goes by the invoice's own
- * cycle. A pay day already passed, or a card without a known cycle, is today.
+ * cycle. What has been paid since goes to the earliest of them. A pay day
+ * already passed, or a card without a known cycle, is today.
  */
 function debtPayments(
   db: Db,
@@ -177,6 +232,7 @@ function debtPayments(
   after: string,
   on: string,
   unpaid: { amountOre: number; dueDate: string; nextPeriodTo: string | null } | null,
+  paidSince = 0,
 ) {
   const byDay = new Map<string, number>();
   const add = (payDate: string | null, amountOre: number) => {
@@ -197,9 +253,15 @@ function debtPayments(
     }
     add(payDays.get(r.day)!, -r.amount);
   }
+  let paid = paidSince;
   return [...byDay]
-    .filter(([, amountOre]) => amountOre !== 0)
     .sort(([a], [b]) => a.localeCompare(b))
+    .map(([payDate, amountOre]): [string, number] => {
+      const covered = Math.min(paid, Math.max(0, amountOre));
+      paid -= covered;
+      return [payDate, amountOre - covered];
+    })
+    .filter(([, amountOre]) => amountOre !== 0)
     .map(([payDate, amountOre]) => ({ payDate, amountOre }));
 }
 
@@ -215,8 +277,9 @@ export function cardDebts(db: Db, on: string): SheetRow[] {
       const parts = [
         d.unpaid > 0 ? `${kr(d.unpaid)} obetalt på fakturan som förfaller ${dm(d.dueDate)}` : `fakturan ${dm(d.dueDate)} är betald`,
         `${kr(d.since)} köpt sedan ${dm(d.settledTo)}`,
+        ...(d.paidSince > 0 ? [`${kr(d.paidSince)} betalt sedan dess`] : []),
       ];
-      out.push({ ...row(`card:${card.id}`, card.name, d.amountOre, parts.join(", ")), payments: debtPayments(db, card, d.settledTo, on, { amountOre: d.unpaid, dueDate: d.dueDate, nextPeriodTo: d.nextPeriodTo }) });
+      out.push({ ...row(`card:${card.id}`, card.name, d.amountOre, parts.join(", ")), payments: debtPayments(db, card, d.settledTo, on, { amountOre: d.unpaid, dueDate: d.dueDate, nextPeriodTo: d.nextPeriodTo }, d.paidSince) });
       continue;
     }
 

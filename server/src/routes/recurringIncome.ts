@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { accounts, recurringIncome, recurringIncomeOverrides, transactions } from "../db/schema.js";
-import { linkRecurring } from "../recurring/link.js";
-import { suggestRecurringIncome } from "../recurring/income.js";
+import { DAY_TOLERANCE, linkRecurring, nearestDue, patternMatches } from "../recurring/link.js";
+import { incomeAlreadyThere, suggestRecurringIncome } from "../recurring/income.js";
 
 type Income = typeof recurringIncome.$inferSelect;
 const RECENT = 6;
@@ -37,6 +37,9 @@ function validate(db: Db, b: Record<string, unknown>, creating: boolean): Partia
   }
   return out;
 }
+
+const alreadyThere = (other: Income) =>
+  `Inbetalningarna hör redan till ${other.name} (den ${other.dayOfMonth}:e). Ändra den i stället, annars räknas samma pengar två gånger.`;
 
 /** Latest linked income rows (the actual salaries), newest first. */
 export function recentIncomeRows(db: Db, incomeId: number, limit = RECENT) {
@@ -81,6 +84,8 @@ export function recurringIncomeRoutes(db: Db) {
     const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const v = validate(db, b, true);
     if (typeof v === "string") return c.json({ error: v }, 400);
+    const other = v.active === false ? null : incomeAlreadyThere(db, { accountId: v.accountId ?? null, amount: v.amount!, dayOfMonth: v.dayOfMonth!, matchPattern: v.matchPattern ?? null });
+    if (other) return c.json({ error: alreadyThere(other) }, 409);
     const created = db.insert(recurringIncome).values(v as typeof recurringIncome.$inferInsert).returning().get();
     // Link rows already imported (so the forecast knows if this month's has arrived).
     const linked = db.transaction((tx) => linkRecurring(tx as unknown as Db));
@@ -92,6 +97,12 @@ export function recurringIncomeRoutes(db: Db) {
     const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const v = validate(db, b, false);
     if (typeof v === "string") return c.json({ error: v }, 400);
+    const now = db.select().from(recurringIncome).where(eq(recurringIncome.id, id)).get();
+    if (now && MATCH_FIELDS.some((k) => k in v)) {
+      const next = { ...now, ...v };
+      const other = next.active ? incomeAlreadyThere(db, next, id) : null;
+      if (other) return c.json({ error: alreadyThere(other) }, 409);
+    }
     const updated = db.transaction((txn) => {
       const tx = txn as unknown as Db;
       const row = tx
@@ -100,9 +111,15 @@ export function recurringIncomeRoutes(db: Db) {
         .where(eq(recurringIncome.id, id))
         .returning()
         .get();
-      // Which rows belong to it may have changed: rebuild its links.
-      if (row && MATCH_FIELDS.some((k) => k in v)) {
-        tx.update(transactions).set({ recurringIncomeId: null }).where(eq(transactions.recurringIncomeId, id)).run();
+      // Which rows belong to it may have changed: drop the ones that no longer
+      // fit, and look for new ones. The rest stay, also those with another bank
+      // text: they are how the income knows that text.
+      if (now && row && MATCH_FIELDS.some((k) => k in v)) {
+        const matched = (text: string) => patternMatches(now.matchPattern, text) && !patternMatches(row.matchPattern, text);
+        for (const t of tx.select().from(transactions).where(eq(transactions.recurringIncomeId, id)).all()) {
+          if (t.accountId === row.accountId && nearestDue(t.bookingDate, row.dayOfMonth).distance <= DAY_TOLERANCE && !matched(t.descriptionClean)) continue;
+          tx.update(transactions).set({ recurringIncomeId: null }).where(eq(transactions.id, t.id)).run();
+        }
         linkRecurring(tx);
       }
       return row;

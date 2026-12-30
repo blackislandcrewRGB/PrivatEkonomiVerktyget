@@ -1,7 +1,8 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { recurringExpenseAmounts, recurringExpenses, transactions } from "../db/schema.js";
-import { chargeDate, nearestOccurrence } from "./schedule.js";
+import { chargeDate, nearestOccurrence, occurrenceFor, OFF_SCHEDULE_DAYS } from "./schedule.js";
+import { addDays, todayLocal } from "../overview/dates.js";
 import { chargeOwnerId, chargeShare, partsByOwner } from "./parts.js";
 import { withVat } from "./foreignPrice.js";
 import { foreignAmountFor, priceFor } from "./priceChange.js";
@@ -36,14 +37,63 @@ const KRONOR_TOLERANCE = 0.03;
 export const AMOUNT_CHANGE_TOLERANCE = 0.01;
 
 /**
+ * Charges as one per period for an expense drawn several times a month: the
+ * latest row of each with the period's sum (oldest first, as given). Any other
+ * expense's are returned as they are.
+ */
+export function perPeriod<T extends Charge & { amount: number; foreignAmount?: number | null; foreignCurrency?: string | null }>(e: Expense, charges: readonly T[]): T[] {
+  if (!e.severalPerMonth) return [...charges];
+  const byPeriod = new Map<string, T>();
+  for (const t of charges) {
+    const period = chargePeriod(e, t);
+    const before = byPeriod.get(period);
+    // In its currency too, when every charge says what it was.
+    const foreign = before && before.foreignCurrency === t.foreignCurrency && before.foreignAmount && t.foreignAmount ? before.foreignAmount + t.foreignAmount : null;
+    byPeriod.set(period, before ? { ...t, amount: t.amount + before.amount, ...("foreignAmount" in t ? { foreignAmount: foreign } : {}) } : t);
+  }
+  return [...byPeriod].sort(([a], [b]) => a.localeCompare(b)).map(([, t]) => t);
+}
+
+/**
+ * What is still to be drawn of a period that has charges: the rest of what
+ * was expected, until the draw's day has passed (a top-up in the middle of the
+ * month doesn't take the big charge out of the forecast). Nothing for an
+ * expense drawn once a month: its one charge is the period's.
+ */
+export function leftToDraw(e: Expense, period: string, drawn: number, expected: number, today: string): number {
+  const due = e.severalPerMonth ? occurrenceFor(e, period) : null;
+  const left = expected - Math.abs(drawn);
+  return due !== null && today <= due && left > expected * AMOUNT_CHANGE_TOLERANCE ? left : 0;
+}
+
+/** Drawn several times a month, and less than expected so far: no change of price until the draw's days have passed, the rest may come. */
+export function mayGetMore(e: Expense, period: string, amount: number, expected: number, today: string): boolean {
+  if (!e.severalPerMonth || Math.abs(amount) >= expected) return false;
+  const due = occurrenceFor(e, period);
+  return due !== null && today <= addDays(due, OFF_SCHEDULE_DAYS);
+}
+
+/** What the linked charges of a period come to (positive), and how many they are. */
+export function drawnIn(db: Db, e: Expense, period: string): { amount: number; charges: number } {
+  const rows = db
+    .select({ bookingDate: transactions.bookingDate, transactionDate: transactions.transactionDate, postedDate: transactions.postedDate, amount: transactions.amount })
+    .from(transactions)
+    .where(and(eq(transactions.recurringExpenseId, chargeOwnerId(e)), isNull(transactions.deletedAt)))
+    .orderBy(asc(transactions.bookingDate))
+    .all()
+    .filter((t) => chargePeriod(e, t) === period);
+  return { amount: -rows.reduce((s, t) => s + t.amount, 0), charges: rows.length };
+}
+
+/**
  * The latest linked charge and whether it differs from what was expected for
  * its month. An expense planned month by month (own amounts for the charge's
  * month or later) only warns when the charge's month has its own amount and
  * the charge differs from it: a past month without one says nothing about the
  * amounts already planned.
  */
-export function latestChargeCheck(db: Db, e: Expense, expected = expectedAmounts(db), parts = partsByOwner(db)) {
-  const latest = db
+export function latestChargeCheck(db: Db, e: Expense, expected = expectedAmounts(db), parts = partsByOwner(db), today = todayLocal()) {
+  const charges = db
     .select({
       bookingDate: transactions.bookingDate,
       transactionDate: transactions.transactionDate,
@@ -55,8 +105,8 @@ export function latestChargeCheck(db: Db, e: Expense, expected = expectedAmounts
     .from(transactions)
     .where(and(eq(transactions.recurringExpenseId, chargeOwnerId(e)), isNull(transactions.deletedAt)))
     .orderBy(transactions.bookingDate, transactions.id)
-    .all()
-    .at(-1);
+    .all();
+  const latest = perPeriod(e, charges).at(-1);
   if (!latest) return { latest: null, expected: e.amount, changed: false, foreign: null };
   // Priced in a currency: compared in it, so the rate moving is no change of
   // price. A charge without its foreign amount: in kronor, within the rate's
@@ -70,14 +120,14 @@ export function latestChargeCheck(db: Db, e: Expense, expected = expectedAmounts
       return {
         latest: { bookingDate: latest.bookingDate, amount: latest.amount },
         expected: want,
-        changed: Math.abs(charged - gross) > FOREIGN_TOLERANCE,
+        changed: Math.abs(charged - gross) > FOREIGN_TOLERANCE && !mayGetMore(e, period, charged, gross, today),
         foreign: { currency: e.currency, expected: gross, charged },
       };
     }
     return {
       latest: { bookingDate: latest.bookingDate, amount: latest.amount },
       expected: want,
-      changed: Math.abs(Math.abs(latest.amount) - want) > want * KRONOR_TOLERANCE,
+      changed: Math.abs(Math.abs(latest.amount) - want) > want * KRONOR_TOLERANCE && !mayGetMore(e, period, latest.amount, want, today),
       foreign: null,
     };
   }
@@ -94,7 +144,7 @@ export function latestChargeCheck(db: Db, e: Expense, expected = expectedAmounts
   const want = expected(e, period);
   const differs = e.partOfId === null && Math.abs(Math.abs(amount) - want) > want * AMOUNT_CHANGE_TOLERANCE;
   const plannedAhead = !own.includes(period) && own.some((m) => m > period);
-  return { latest: { bookingDate, amount }, expected: want, changed: differs && !plannedAhead, foreign: null };
+  return { latest: { bookingDate, amount }, expected: want, changed: differs && !plannedAhead && !mayGetMore(e, period, amount, want, today), foreign: null };
 }
 
 /** Twelve months of a year: the month's own amount (if set), what is expected, and what was charged. */

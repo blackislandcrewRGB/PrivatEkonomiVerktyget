@@ -1,0 +1,1 @@
+ALTER TABLE `recurring_expenses` ADD `several_per_month` integer DEFAULT false NOT NULL;

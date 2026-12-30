@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { expenseEstimates, setFoodEstimate } from "../recurring/estimates.js";
 import {
@@ -19,8 +19,8 @@ import {
 import { chargeDate, describeSchedule, nextOccurrence, occurrenceFor, suggestSchedule, addMonthsToPeriod, ON_SCHEDULE_DAYS, nearestOccurrence } from "../recurring/schedule.js";
 import { addMonths, monthOf, todayLocal } from "../overview/dates.js";
 import { expenseOccurrences } from "../overview/overview.js";
-import { applyExpenseShared, linkRecurring } from "../recurring/link.js";
-import { chargePeriod, expectedAmounts, latestChargeCheck, monthsOfYear } from "../recurring/amounts.js";
+import { applyExpenseShared, linkRecurring, ownAgain } from "../recurring/link.js";
+import { chargePeriod, drawnIn, expectedAmounts, latestChargeCheck, monthsOfYear, perPeriod } from "../recurring/amounts.js";
 import { foreignPrice, priceInKronor } from "../recurring/foreignPrice.js";
 import { applyPriceChanges, planSwitchError, switchPlan } from "../recurring/priceChange.js";
 import { currentPlanFrom, monthAfter, planTimeline } from "../recurring/plans.js";
@@ -103,7 +103,7 @@ function validate(db: Db, b: Record<string, unknown>, creating: boolean): Patch 
     if (b.boundUntil !== null && b.boundUntil !== "" && !isIsoDate(String(b.boundUntil))) return "Bunden till ska vara ett datum (ÅÅÅÅ-MM-DD).";
     out.boundUntil = b.boundUntil ? String(b.boundUntil) : null;
   }
-  for (const k of ["shared", "paused", "yearlyAvailable", "remindBeforeCharge"] as const) {
+  for (const k of ["shared", "paused", "yearlyAvailable", "remindBeforeCharge", "severalPerMonth"] as const) {
     if (has(k)) {
       if (typeof b[k] !== "boolean") return `${k} ska vara sant/falskt.`;
       out[k] = b[k] as boolean;
@@ -158,7 +158,7 @@ function validate(db: Db, b: Record<string, unknown>, creating: boolean): Patch 
 const PRICE_FIELDS = ["currency", "foreignAmount", "vatPercent", "accountId", "nextForeignAmount"] as const;
 
 /** Changing these changes which transactions belong to the expense: its links are rebuilt. */
-const LINK_FIELDS = ["matchPattern", "scheduleType", "anchorDay", "anchorMonth", "bankDayRule", "dateBasis", "billingCycle"] as const;
+const LINK_FIELDS = ["matchPattern", "scheduleType", "anchorDay", "anchorMonth", "bankDayRule", "dateBasis", "billingCycle", "severalPerMonth"] as const;
 /**
  * These hold from a month (see recurring/changes.ts): only the links that no
  * longer fit are undone, so the charges already drawn keep theirs.
@@ -195,6 +195,15 @@ function fromMonthDefaults(db: Db, before: Expense, v: Patch, today: string): vo
       v.lastPeriod = latest ?? null;
     }
   }
+}
+
+/** Several charges a month add up to a monthly expense of its own: not a yearly one, nor one drawn together with others. */
+function severalError(db: Db, e: Pick<Expense, "severalPerMonth" | "billingCycle" | "partOfId"> & { id?: number }): string | null {
+  if (e.partOfId !== null && db.select().from(recurringExpenses).where(eq(recurringExpenses.id, e.partOfId)).get()?.severalPerMonth) return "Utgiften den ska ingå i dras flera gånger i månaden, så dragningen går inte att dela.";
+  if (!e.severalPerMonth) return null;
+  if (e.billingCycle === "yearly") return "En årlig utgift kan inte dras flera gånger i månaden.";
+  const drawnTogether = e.partOfId !== null || (e.id !== undefined && db.select().from(recurringExpenses).where(eq(recurringExpenses.partOfId, e.id)).get());
+  return drawnTogether ? "En utgift som dras tillsammans med en annan kan inte dras flera gånger i månaden." : null;
 }
 
 /** Undoes the links a from-month change no longer allows: on another account than their period's, or after the last draw. */
@@ -297,7 +306,7 @@ export function recurringExpenseRoutes(db: Db) {
         const dates = r.partOfId === null ? charges.filter((t) => t.expenseId === r.id).map((t) => chargeDate(r, t)) : [];
         // The day is suggested from the charges on the plan it is on now: the ones before were drawn on that plan's day.
         const began = currentPlanFrom(r);
-        const suggestion = r.billingCycle === "monthly" ? suggestSchedule({ ...r, planHistory: null }, began ? dates.filter((d) => d.slice(0, 7) >= began) : dates) : null;
+        const suggestion = r.billingCycle === "monthly" && !r.severalPerMonth ? suggestSchedule({ ...r, planHistory: null }, began ? dates.filter((d) => d.slice(0, 7) >= began) : dates) : null;
         const next = nextOccurrence(r, today);
         return {
           ...r,
@@ -308,7 +317,7 @@ export function recurringExpenseRoutes(db: Db) {
           // The month of the next draw's period: where a new price starts by default.
           nextPeriod: next ? periodMonth(r, next.period) : null,
           // Linked charges more than ±2 days from the predicted draw ('avvek från schemat').
-          offSchedule: r.billingCycle === "yearly" ? 0 : dates.filter((d) => (nearestOccurrence(r, d)?.distance ?? 0) > ON_SCHEDULE_DAYS).length,
+          offSchedule: r.billingCycle === "yearly" || r.severalPerMonth ? 0 : dates.filter((d) => (nearestOccurrence(r, d)?.distance ?? 0) > ON_SCHEDULE_DAYS).length,
           // A schedule that predicts more of the linked charges than the current one (never applied by itself).
           suggestion:
             suggestion && suggestion.matches > suggestion.currentMatches
@@ -373,6 +382,8 @@ export function recurringExpenseRoutes(db: Db) {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const v = validate(db, body, true);
     if (typeof v === "string") return c.json({ error: v }, 400);
+    const several = severalError(db, { severalPerMonth: v.severalPerMonth ?? false, billingCycle: v.billingCycle ?? "monthly", partOfId: v.partOfId ?? null });
+    if (several) return c.json({ error: several }, 400);
     if (v.amount === undefined) {
       const p = foreignPrice(db, { currency: v.currency ?? null, foreignAmount: v.foreignAmount ?? null, vatPercent: v.vatPercent ?? null, accountId: v.accountId ?? null });
       if (!p) return c.json({ error: `Ingen kurs för ${v.currency} är hämtad än. Fyll i beloppet i kronor också.` }, 400);
@@ -400,6 +411,8 @@ export function recurringExpenseRoutes(db: Db) {
       }
     }
     const before = db.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)).get();
+    const several = before && severalError(db, { ...before, ...v });
+    if (several) return c.json({ error: several }, 400);
     if (before && typeof v.nextFrom === "string") {
       const wrong = planSwitchError(before, v.nextFrom);
       if (wrong) return c.json({ error: wrong }, 400);
@@ -419,8 +432,11 @@ export function recurringExpenseRoutes(db: Db) {
       // A new price from a period already drawn is the price at once.
       if (row && "nextFrom" in v) applyPriceChanges(tx);
       if (row && LINK_FIELDS.some((k) => k in v)) {
+        const had = before?.severalPerMonth && !row.severalPerMonth ? tx.select({ id: transactions.id }).from(transactions).where(eq(transactions.recurringExpenseId, id)).all().map((t) => t.id) : [];
         tx.update(transactions).set({ recurringExpenseId: null }).where(eq(transactions.recurringExpenseId, id)).run();
         linkRecurring(tx);
+        // Once a month again: the extra charges became shared only by being its own, unless they were changed by hand.
+        if (had.length && before!.shared) ownAgain(tx, had);
       } else if (row && FROM_MONTH_FIELDS.some((k) => k in v)) {
         unlinkMisfits(tx, row);
         linkRecurring(tx);
@@ -512,6 +528,13 @@ export function recurringExpenseRoutes(db: Db) {
         d.update(transactions).set({ recurringExpenseId: id, ...(share ? { shared: true } : {}) }).where(eq(transactions.id, tx.id)).run();
       }
       linkRecurring(d);
+      // Drawn several times a month: that month is what they all came to, the old plan's charge too.
+      if (tx && switched.severalPerMonth && !e.currency && amount !== null) {
+        const drawn = drawnIn(d, d.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)).get()!, from).amount;
+        const own = and(eq(recurringExpenseAmounts.recurringExpenseId, id), eq(recurringExpenseAmounts.month, from));
+        d.delete(recurringExpenseAmounts).where(own).run();
+        if (drawn > 0 && drawn !== amount) d.insert(recurringExpenseAmounts).values({ recurringExpenseId: id, month: from, amount: drawn }).run();
+      }
       return d.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)).get()!;
     });
     return c.json(row);
@@ -552,8 +575,10 @@ export function recurringExpenseRoutes(db: Db) {
         // The month's own amount the change set for that charge goes with it.
         const first = d.select().from(transactions).where(eq(transactions.id, b.transactionId as number)).get();
         if (first) {
+          const month = monthAfter(last.until);
+          const set = [Math.abs(first.amount), ...(e.severalPerMonth ? [drawnIn(d, e, month).amount] : [])];
           d.delete(recurringExpenseAmounts)
-            .where(and(eq(recurringExpenseAmounts.recurringExpenseId, id), eq(recurringExpenseAmounts.month, monthAfter(last.until)), eq(recurringExpenseAmounts.amount, Math.abs(first.amount))))
+            .where(and(eq(recurringExpenseAmounts.recurringExpenseId, id), eq(recurringExpenseAmounts.month, month), inArray(recurringExpenseAmounts.amount, set)))
             .run();
         }
         d.update(transactions).set({ recurringExpenseId: null }).where(and(eq(transactions.id, b.transactionId as number), eq(transactions.recurringExpenseId, id))).run();
@@ -570,22 +595,27 @@ export function recurringExpenseRoutes(db: Db) {
     if (e?.partOfId != null) return c.json({ error: "Beloppet för en utgift som ingår i en annan dragning ändras för hand." }, 400);
     // Drawn with others: its share is what is left when theirs is taken off.
     const others = (partsByOwner(db).get(id) ?? []).reduce((s, p) => s + p.amount, 0);
-    const latest = db
-      .select({ amount: transactions.amount })
+    const linked = db
+      .select({
+        amount: transactions.amount,
+        bookingDate: transactions.bookingDate,
+        transactionDate: transactions.transactionDate,
+        postedDate: transactions.postedDate,
+        foreignAmount: transactions.foreignAmount,
+        foreignCurrency: transactions.foreignCurrency,
+      })
       .from(transactions)
       .where(and(eq(transactions.recurringExpenseId, id), isNull(transactions.deletedAt)))
-      .orderBy(desc(transactions.bookingDate), desc(transactions.id))
-      .get();
+      .orderBy(asc(transactions.bookingDate), asc(transactions.id))
+      .all();
+    // Drawn several times a month: what the latest month came to.
+    const latest = e ? perPeriod(e, linked).at(-1) : undefined;
     if (!latest) return c.json({ error: "Ingen kopplad dragning att ta beloppet från." }, 400);
     // Priced in a currency: the new price from the charge's foreign amount, before VAT; the kronor follow.
-    const charge = db
-      .select({ foreignAmount: transactions.foreignAmount, foreignCurrency: transactions.foreignCurrency })
-      .from(transactions)
-      .where(and(eq(transactions.recurringExpenseId, id), isNull(transactions.deletedAt)))
-      .orderBy(desc(transactions.bookingDate), desc(transactions.id))
-      .get();
-    if (e?.currency && charge?.foreignAmount && charge.foreignCurrency === e.currency) {
-      const price = Math.round(Math.abs(charge.foreignAmount) / (1 + (e.vatPercent ?? 0) / 100));
+    // Several charges that don't all say theirs: as much more as the kronor are.
+    const inCurrency = e?.currency && latest.foreignAmount && latest.foreignCurrency === e.currency;
+    if (e?.currency && (inCurrency || (e.severalPerMonth && e.foreignAmount))) {
+      const price = inCurrency ? Math.round(Math.abs(latest.foreignAmount!) / (1 + (e.vatPercent ?? 0) / 100)) : Math.round((e.foreignAmount! * Math.abs(latest.amount)) / e.amount);
       const row = db.update(recurringExpenses).set({ foreignAmount: price, manuallyEditedAt: new Date().toISOString() }).where(eq(recurringExpenses.id, id)).returning().get();
       priceInKronor(db, row);
       return c.json(db.select().from(recurringExpenses).where(eq(recurringExpenses.id, id)).get());

@@ -125,6 +125,21 @@ describe("Skatteåterbäring (uppskattad)", () => {
     expect(cashflow(db, "2027-04-01").events.find((e) => e.taxRefundYear)).toMatchObject({ kind: "fixed", name: "Kvarskatt 2026 (uppskattad)", amount: (48_075 - 61_833) * 100 });
   });
 
+  it("knows the payment when the bank only writes SK and a number", () => {
+    const db = freshDb({ seeded: true });
+    const accountId = db.select().from(accounts).get()!.id;
+    const add = (date: string, text: string, amount: number) =>
+      db.insert(transactions).values({ source: "manual", accountId, bookingDate: date, descriptionRaw: text, descriptionClean: text, amount, fingerprint: `${date}-${text}` }).run();
+    add("2027-03-01", "SKODELAR 12", 40_000);
+    add("2027-05-02", "SK12345", 50_000);
+    expect(estimateTaxRefund(db, 2026, "2027-06-10").paid).toBeNull();
+    add("2027-03-09", "SK0000000000", 5_000);
+    expect(estimateTaxRefund(db, 2026, "2027-06-01").paid).toBeNull();
+    add("2027-06-08", "SK0000000000", 624_200);
+    add("2027-06-09", "SK0000000000", 3_000);
+    expect(estimateTaxRefund(db, 2026, "2027-06-10").paid).toEqual({ date: "2027-06-08", amount: 624_200 });
+  });
+
   it("is gone once Skatteverket has paid", () => {
     const db = freshDb({ seeded: true });
     handCase(db);

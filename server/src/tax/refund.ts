@@ -121,10 +121,13 @@ function preliminary(db: Db, year: number, today: string): TaxRefund["preliminar
   };
 }
 
+/** Some banks write only 'SK' and the ten digits of the one it is paid to, not Skatteverket's name. No refund is paid before April. */
+const TAX_AGENCY_NUMBER = /^SK\s?\d{6}-?\d{4}$/i;
+
 /** A payment from Skatteverket after the income year: the refund has come. */
 function paidRefund(db: Db, year: number, today: string) {
   const row = db
-    .select({ date: transactions.bookingDate, amount: transactions.amount })
+    .select({ date: transactions.bookingDate, amount: transactions.amount, raw: transactions.descriptionRaw, clean: transactions.descriptionClean })
     .from(transactions)
     .where(
       and(
@@ -132,11 +135,15 @@ function paidRefund(db: Db, year: number, today: string) {
         gt(transactions.amount, 0),
         gte(transactions.bookingDate, `${year + 1}-02-01`),
         lte(transactions.bookingDate, today < `${year + 1}-12-31` ? today : `${year + 1}-12-31`),
-        or(like(transactions.descriptionRaw, "%SKATTEVERKET%"), like(transactions.descriptionClean, "%Skatteverket%")),
+        or(like(transactions.descriptionRaw, "%SK%"), like(transactions.descriptionClean, "%SK%")),
       ),
     )
-    .get();
-  return row ?? null;
+    .orderBy(transactions.bookingDate, transactions.id)
+    .all()
+    .filter((t) => /skatteverket/i.test(`${t.raw} ${t.clean}`) || (t.date >= `${year + 1}-04-01` && [t.raw, t.clean].some((x) => TAX_AGENCY_NUMBER.test(x.trim()))))
+    // The refund is the big one: a few kronor back from the tax account isn't it.
+    .reduce<{ date: string; amount: number } | undefined>((best, t) => (best && best.amount >= t.amount ? best : t), undefined);
+  return row ? { date: row.date, amount: row.amount } : null;
 }
 
 export function estimateTaxRefund(db: Db, incomeYear: number, today: string): TaxRefund {

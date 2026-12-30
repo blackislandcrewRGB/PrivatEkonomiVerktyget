@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { accounts, recurringExpenseMarks, recurringExpenses, transactions } from "../src/db/schema.js";
 import { linkRecurring } from "../src/recurring/link.js";
+import { latestChargeCheck } from "../src/recurring/amounts.js";
 import { accountFor, activeIn, periodMonth } from "../src/recurring/changes.js";
 import { nextOccurrence } from "../src/recurring/schedule.js";
 import { expenseOccurrences } from "../src/overview/overview.js";
@@ -262,5 +263,133 @@ describe("not drawn for a while", () => {
     expect(kinds()).toEqual(["2026-07 paid"]);
     expect((await mark(db, id, "2026-07", { paid: true, skipped: true })).status).toBe(400);
     expect((await mark(db, id, "2026-07", {})).status).toBe(400);
+  });
+});
+
+describe("an expense that may be drawn several times a month", () => {
+  /** An AI subscription of 1 200 kr the 30th, topped up now and then. */
+  function claude() {
+    const db = freshDb({ seeded: true });
+    const id = db
+      .insert(recurringExpenses)
+      .values({ name: "AI-abonnemang", amount: 120000, anchorDay: 30, dateBasis: "transaction", paymentMethod: "credit_card", accountId: acc(db, MASTERCARD), matchPattern: "EXEMPELAI" })
+      .returning()
+      .get().id;
+    for (const [d, a] of [["2026-06-30", 100000], ["2026-06-30", 20000], ["2026-07-30", 120000], ["2026-08-30", 20000], ["2026-09-01", 100000], ["2026-09-14", 15000]] as const) charge(db, MASTERCARD, d, -a, "EXEMPELAI SUB");
+    linkRecurring(db);
+    return { db, id };
+  }
+
+  it("takes one a month as it is, and all of them when it says so", async () => {
+    const { db, id } = claude();
+    expect(linkedTo(db, id)).toHaveLength(3);
+    expect((await patch(db, id, { severalPerMonth: true })).status).toBe(200);
+    expect(linkedTo(db, id)).toEqual(["2026-06-30", "2026-06-30", "2026-07-30", "2026-08-30", "2026-09-01", "2026-09-14"]);
+    // Another account's, or another text, is still not its own.
+    charge(db, NORWEGIAN, "2026-07-30", -9900, "EXEMPELAI SUB");
+    linkRecurring(db);
+    expect(linkedTo(db, id)).toHaveLength(6);
+    await patch(db, id, { severalPerMonth: false });
+    expect(linkedTo(db, id)).toHaveLength(3);
+  });
+
+  it("a month is what its charges add up to: status, price watch and 'uppdatera'", async () => {
+    const { db, id } = claude();
+    await patch(db, id, { severalPerMonth: true });
+    const august = expenseOccurrences(db, "2026-08-31", null).find((o) => o.expenseId === id && o.period === "2026-08")!;
+    expect(august).toMatchObject({ status: "dragen", transaction: { amount: -135000 } }); // 14/9 is nearer 30/8 than 30/9
+    db.delete(transactions).where(eq(transactions.bookingDate, "2026-09-14")).run();
+    const check = (today: string) => latestChargeCheck(db, expense(db, id), undefined, undefined, today);
+    expect(check("2026-09-20")).toMatchObject({ changed: false, latest: { amount: -120000 } });
+    // Half of it so far: the rest may still come, until its days have passed.
+    charge(db, MASTERCARD, "2026-09-30", -60000, "EXEMPELAI SUB");
+    linkRecurring(db);
+    expect(check("2026-10-01").changed).toBe(false);
+    expect(check("2026-10-20").changed).toBe(true);
+    // More than expected is a change at once.
+    charge(db, MASTERCARD, "2026-10-01", -90000, "EXEMPELAI SUB");
+    linkRecurring(db);
+    expect(check("2026-10-01")).toMatchObject({ changed: true, latest: { amount: -150000 } });
+    await createApp(db, { databasePath: ":memory:" }).request(`/api/recurring-expenses/${id}/accept-latest-amount`, { method: "POST" });
+    expect(expense(db, id).amount).toBe(150000);
+  });
+
+  it("isn't for a yearly one, or one drawn together with another", async () => {
+    const { db, id } = claude();
+    expect((await patch(db, id, { severalPerMonth: true, billingCycle: "yearly", anchorMonth: 6 })).status).toBe(400);
+    const part = db.insert(recurringExpenses).values({ name: "Del", amount: 1000, paymentMethod: "credit_card", partOfId: id }).returning().get().id;
+    expect((await patch(db, id, { severalPerMonth: true })).status).toBe(400);
+    await patch(db, part, { partOfId: null });
+    expect((await patch(db, id, { severalPerMonth: true })).status).toBe(200);
+    expect((await patch(db, part, { partOfId: id })).status).toBe(400);
+  });
+
+  it("a top-up in the middle of the month leaves the rest to come, until the day has passed", async () => {
+    const { db, id } = claude();
+    await patch(db, id, { severalPerMonth: true });
+    charge(db, MASTERCARD, "2026-10-20", -15000, "EXEMPELAI SUB");
+    linkRecurring(db);
+    const october = (today: string) => expenseOccurrences(db, today, null).find((o) => o.expenseId === id && o.period === "2026-10")!;
+    expect(october("2026-10-22")).toMatchObject({ status: "kommande", amount: 105000, transaction: null });
+    expect(october("2026-10-31")).toMatchObject({ status: "dragen", transaction: { amount: -15000 } });
+    charge(db, MASTERCARD, "2026-10-28", -105000, "EXEMPELAI SUB");
+    linkRecurring(db);
+    expect(october("2026-10-29")).toMatchObject({ status: "dragen", transaction: { amount: -120000 } });
+    // Asked about before it is drawn: what is left, and nothing once it all has been.
+    db.update(recurringExpenses).set({ remindBeforeCharge: true, amount: 200000 }).where(eq(recurringExpenses.id, id)).run();
+    expect(findings(db, "2026-10-29").find((f) => f.kind === "charge_coming")).toMatchObject({ amount: 80000 });
+    db.update(recurringExpenses).set({ amount: 120000 }).where(eq(recurringExpenses.id, id)).run();
+    expect(findings(db, "2026-10-29").find((f) => f.kind === "charge_coming")).toBeUndefined();
+  });
+
+  it("shared: every charge is in one month's settlement, and an extra one is own again when it is turned off", async () => {
+    const { db, id } = claude();
+    setSettlementStart(db, "2026-06");
+    await patch(db, id, { shared: true, severalPerMonth: true });
+    const rows = db.select().from(transactions).where(eq(transactions.recurringExpenseId, id)).all();
+    expect(rows.every((r) => r.shared)).toBe(true);
+    const counted = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"].flatMap((m) =>
+      sharedMonth(db, m, "2026-12-31").iPaid.groups.flatMap((g) => g.rows).filter((r) => r.id !== null).map((r) => r.id),
+    );
+    expect([...counted].sort()).toEqual(rows.map((r) => r.id).sort());
+    await patch(db, id, { severalPerMonth: false });
+    const left = db.select().from(transactions).where(eq(transactions.shared, true)).all();
+    expect(left.map((r) => r.recurringExpenseId)).toEqual([id, id, id]);
+    // On the shared card an extra one was shared to begin with, and stays so.
+    db.update(recurringExpenses).set({ accountId: acc(db, NORWEGIAN) }).where(eq(recurringExpenses.id, id)).run();
+    db.update(transactions).set({ accountId: acc(db, NORWEGIAN), source: "norwegian", shared: true }).run();
+    await patch(db, id, { severalPerMonth: true });
+    await patch(db, id, { severalPerMonth: false });
+    expect(db.select().from(transactions).where(eq(transactions.shared, false)).all()).toHaveLength(0);
+  });
+
+  it("changing plan from a charge expects what that month came to", async () => {
+    const { db, id } = claude();
+    await patch(db, id, { severalPerMonth: true });
+    charge(db, MASTERCARD, "2026-10-28", -24900, "EXEMPELAI SUB");
+    const up = charge(db, MASTERCARD, "2026-10-30", -93700, "EXEMPELAI SUB");
+    linkRecurring(db);
+    const post = (path: string, body: object) =>
+      createApp(db, { databasePath: ":memory:" }).request(`/api/recurring-expenses/${id}/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+    expect((await post("change-plan", { transactionId: up, amount: 118600 })).status).toBe(200);
+    expect(latestChargeCheck(db, expense(db, id), undefined, undefined, "2026-11-20")).toMatchObject({ expected: 118600, changed: false });
+    expect((await post("undo-plan-change", { transactionId: up })).status).toBe(200);
+    expect(expense(db, id).amount).toBe(120000);
+  });
+
+  it("priced in a currency: 'uppdatera' raises the price in it, so the next rate doesn't take it back", async () => {
+    const { db, id } = claude();
+    await patch(db, id, { severalPerMonth: true });
+    db.delete(transactions).run();
+    db.update(recurringExpenses).set({ currency: "EUR", foreignAmount: 9000, vatPercent: 25, amount: 123750 }).where(eq(recurringExpenses.id, id)).run();
+    for (const d of ["2026-10-29", "2026-10-30"]) charge(db, MASTERCARD, d, -123750, "EXEMPELAI SUB");
+    linkRecurring(db);
+    const accept = () => createApp(db, { databasePath: ":memory:" }).request(`/api/recurring-expenses/${id}/accept-latest-amount`, { method: "POST" });
+    expect((await accept()).status).toBe(200);
+    expect(expense(db, id).foreignAmount).toBe(18000);
+    // The charges say what they were in euro: exactly that.
+    db.update(transactions).set({ foreignCurrency: "EUR", foreignAmount: -12500 }).run();
+    expect((await accept()).status).toBe(200);
+    expect(expense(db, id).foreignAmount).toBe(20000);
   });
 });

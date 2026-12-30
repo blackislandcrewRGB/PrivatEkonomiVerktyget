@@ -42,7 +42,15 @@ export const CALIBRATION_MONTHS = 3;
 /** 'Övrig körning' is worth adjusting when the model is this far from the odometer. */
 export const ODOMETER_TOLERANCE = 0.1;
 
-export class FuelError extends Error {}
+export class FuelError extends Error {
+  constructor(
+    message: string,
+    /** What kind of error, when the view does something about it. */
+    readonly code?: "swapped",
+  ) {
+    super(message);
+  }
+}
 
 const monthOf = (date: string) => date.slice(0, 7);
 const monthStart = (month: string) => `${month}-01`;

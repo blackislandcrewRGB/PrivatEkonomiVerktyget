@@ -24,7 +24,7 @@ export function priceNear(prices: FuelPrice[], date: string): FuelPrice | null {
 /**
  * True when the typed price is far from the known one and the litre figure
  * would be the closer price. Both are hundredths, so they compare as they are.
- * The server leaves such a price out of the diesel prices (server/src/fuel/fills.ts).
+ * The server refuses such a receipt until it is confirmed (server/src/fuel/fills.ts).
  */
 export function looksSwapped(litresE2: number, listPriceOre: number, knownOre: number | null): boolean {
   if (knownOre === null) return listPriceOre > HIGHEST_PRICE && litresE2 <= HIGHEST_PRICE;

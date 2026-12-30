@@ -3,7 +3,7 @@ import type { Db } from "../db/client.js";
 import { perGeneration } from "../db/generation.js";
 import { accounts, categories, imports, recurringExpenses, settlements, statements, transactions, IMPORT_SOURCES } from "../db/schema.js";
 import { accountFor, activeIn, counts, skippedPeriods } from "../recurring/changes.js";
-import { chargePeriod, expectedAmounts } from "../recurring/amounts.js";
+import { chargePeriod, expectedAmounts, leftToDraw } from "../recurring/amounts.js";
 import { chargeOwnerId, chargeShare, partsByOwner } from "../recurring/parts.js";
 import { occurrenceFor } from "../recurring/schedule.js";
 import { DAY_TOLERANCE, patternMatches } from "../recurring/link.js";
@@ -355,11 +355,12 @@ function monthRows(db: Db, month: string, today: string, cycles: Map<number, Car
       .where(and(eq(transactions.recurringExpenseId, chargeOwnerId(e)), isNull(transactions.deletedAt), eq(transactions.private, false)))
       .all();
     // Next month's too: a charge drawn days before its month (a yearly one due 1/10 drawn 28/9) counts when the money left.
-    for (const period of [addMonths(month, -1), month, addMonths(month, 1)]) {
+    // A top-up up to half a month after its period's draw can be on an invoice paid two months after that period.
+    for (const period of [...(e.severalPerMonth ? [addMonths(month, -2)] : []), addMonths(month, -1), month, addMonths(month, 1)]) {
       if (!activeIn(e, period)) continue;
       const charges = linked.filter((t) => chargePeriod(e, t) === period);
       // Of next month only what is already drawn: the charge expected then is that month's.
-      if (period > month && !charges.length) continue;
+      if ((period > month || period < addMonths(month, -1)) && !charges.length) continue;
       if (charges.length) {
         for (const t of charges) {
           // The charge is shared like the expense, unless that one row was made own.
@@ -371,6 +372,13 @@ function monthRows(db: Db, month: string, today: string, cycles: Map<number, Car
             const amount = chargeShare(e, parts, expected, -t.amount, period);
             recurring.push({ id: t.id, date: t.date, payDate, paid: payDate <= today, description: e.name, amount, status: "dragen", recurringExpenseId: e.id, categoryId: e.categoryId });
           }
+        }
+        // Drawn several times a month: the rest of what was expected, still to come.
+        const left = leftToDraw(e, period, charges.reduce((s, t) => s + t.amount, 0), expected(e, period), today);
+        const date = left ? occurrenceFor(e, period) : null;
+        if (date) {
+          const { payDate } = payOn(date, accountFor(e, period));
+          if (inMonth(payDate)) recurring.push({ id: null, date, payDate, paid: payDate <= today, description: e.name, amount: left, status: "forvantat", recurringExpenseId: e.id, categoryId: e.categoryId });
         }
       } else if (skipped.has(`${e.id}|${period}`)) {
         // Not drawn that period (paused for a while): nothing to share.

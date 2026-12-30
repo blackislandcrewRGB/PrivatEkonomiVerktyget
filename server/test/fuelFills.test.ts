@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
 import { accounts, fuelFills, transactions } from "../src/db/schema.js";
 import { getCategoryPathMap } from "../src/db/seed.js";
 import { deleteFill, discountPerLitre, fillsByTransaction, fillsMissing, listFills, litresOf, paidPerLitre, saveFill } from "../src/fuel/fills.js";
@@ -91,7 +92,7 @@ describe("kvittot", () => {
 
   it("swapped before any price is known brings none, and doesn't keep the right ones out", () => {
     const db = freshDb({ seeded: true });
-    saveFill(db, { ...RECEIPT, litresE2: 1_849, listPriceOre: 5_820 });
+    saveFill(db, { ...RECEIPT, litresE2: 1_849, listPriceOre: 5_820, confirmed: true });
     expect(listPrices(db)).toEqual([]);
     saveFill(db, { date: "2026-09-20", litresE2: 5_000, listPriceOre: 1_859, amountOre: 92_950 });
     expect(listPrices(db).map((p) => p.price)).toEqual([1_859]);
@@ -102,12 +103,35 @@ describe("kvittot", () => {
     addPrice(db, "2026-09-01", 1_900);
     const transactionId = fuelTx(db, "2026-09-10", RECEIPT.amountOre);
     // 18,49 l at 58,20 kr adds up as well.
-    saveFill(db, { ...RECEIPT, transactionId, litresE2: 1_849, listPriceOre: 5_820 });
+    saveFill(db, { ...RECEIPT, transactionId, litresE2: 1_849, listPriceOre: 5_820, confirmed: true });
     expect(listPrices(db).map((p) => p.price)).toEqual([1_900]);
     saveFill(db, { ...RECEIPT, transactionId });
     expect(listPrices(db).map((p) => p.price)).toEqual([1_900, 1_849]);
     saveFill(db, { ...RECEIPT, transactionId, date: "2026-09-09" });
     expect(listPrices(db).map((p) => p.date)).toEqual(["2026-09-01", "2026-09-09"]);
+  });
+
+  it("refuses litres and price in each other's fields, until the receipt is said to be right", async () => {
+    const db = freshDb({ seeded: true });
+    const swapped = { ...RECEIPT, litresE2: 1_849, listPriceOre: 5_820 };
+    expect(() => saveFill(db, swapped)).toThrow(/omkastade/);
+    addPrice(db, "2026-09-01", 1_900);
+    expect(() => saveFill(db, swapped)).toThrow(/omkastade/);
+    // Less far apart: 18,60 l at 24,00 kr, when diesel costs 19,00.
+    const near = { date: "2026-09-12", litresE2: 1_860, listPriceOre: 2_400, amountOre: 44_640 };
+    expect(() => saveFill(db, near)).toThrow(/omkastade/);
+    expect(listFills(db)).toEqual([]);
+
+    // The view knows which error it is, and can say that the receipt is right.
+    const app = createApp(db, { databasePath: ":memory:" });
+    const post = (body: unknown) => app.request("/api/fuel/fills", { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+    const refused = await post(near);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "swapped" });
+    expect((await post({ ...near, confirmed: true })).status).toBe(200);
+    // Few litres at the day's price is no swap.
+    expect((await post({ date: "2026-09-13", litresE2: 1_860, listPriceOre: 1_890, amountOre: 35_154 })).status).toBe(200);
+    expect(listFills(db)).toHaveLength(2);
   });
 
   it("keeps what it says, and works the paid price out from it", () => {

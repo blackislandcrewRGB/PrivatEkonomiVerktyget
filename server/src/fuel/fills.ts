@@ -31,6 +31,8 @@ export interface FillInput {
   transactionId?: number | null;
   station?: string | null;
   note?: string | null;
+  /** The receipt has been looked at again: litres and price are right although they look swapped. */
+  confirmed?: boolean;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -66,6 +68,15 @@ function check(db: Db, input: FillInput): void {
     );
   }
 
+  // Litres and price in each other's fields pass the arithmetic, and every
+  // consumption figure after it is wrong. Refused until it is said to be right.
+  if (!input.confirmed && looksSwapped(db, input)) {
+    throw new FuelError(
+      `Liter och literpris ser omkastade ut: ${(input.listPriceOre / 100).toFixed(2)} kr/l är långt från vad diesel kostade, och ${(input.litresE2 / 100).toFixed(2)} ligger närmare. Byt plats på dem, eller bekräfta att kvittot stämmer.`,
+      "swapped",
+    );
+  }
+
   // And against the bank, which is the authority on what left the account.
   if (input.transactionId != null) {
     const tx = db.select({ amount: transactions.amount }).from(transactions).where(eq(transactions.id, input.transactionId)).get();
@@ -79,14 +90,29 @@ function check(db: Db, input: FillInput): void {
 /** Above this no diesel has cost, in öre per litre: what a price is held against when no other is known. */
 const HIGHEST_PRICE = 3_500;
 
+/** What diesel cost around a day: the price entered nearest before it, else the week's national average. */
+const knownPrice = (db: Db, date: string) => priceOn(listPrices(db), date)?.price ?? nationalDieselPrice(db, date)?.ore;
+
 /**
- * Whether the receipt's price can be believed as the price of the day. Litres
- * and price in each other's fields add up all the same (the form warns, and
- * lets it through): the same rule as web/src/views/commute/swap.ts, with the
- * week's national average where no price is entered.
+ * Litres and price in each other's fields: the price is more than 15 % from
+ * the known one, and the litre figure would be the closer price. The same
+ * rule as web/src/views/commute/swap.ts, with the national average where no
+ * price is entered.
+ */
+function looksSwapped(db: Db, f: Pick<FillInput, "date" | "litresE2" | "listPriceOre">): boolean {
+  const known = knownPrice(db, f.date);
+  if (known === undefined) return f.listPriceOre > HIGHEST_PRICE && f.litresE2 <= HIGHEST_PRICE;
+  const off = (ore: number) => Math.abs(ore - known);
+  return off(f.listPriceOre) > known * 0.15 && off(f.litresE2) < off(f.listPriceOre);
+}
+
+/**
+ * Whether the receipt's price can be believed as the price of the day: not
+ * one that looks swapped, also when it was confirmed or saved before such a
+ * receipt was refused.
  */
 function believable(db: Db, f: FuelFill): boolean {
-  const known = priceOn(listPrices(db), f.date)?.price ?? nationalDieselPrice(db, f.date)?.ore;
+  const known = knownPrice(db, f.date);
   if (known === undefined) return f.listPriceOre <= HIGHEST_PRICE;
   const off = (ore: number) => Math.abs(ore - known);
   return off(f.listPriceOre) <= known * 0.15 || off(f.litresE2) >= off(f.listPriceOre);

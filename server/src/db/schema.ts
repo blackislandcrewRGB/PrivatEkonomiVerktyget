@@ -178,6 +178,11 @@ export const recurringExpenses = sqliteTable("recurring_expenses", {
   // draws again: the Vakt asks before every charge. Yearly ones already ask
   // through yearly_renewal, so this is for the others.
   remindBeforeCharge: integer("remind_before_charge", { mode: "boolean" }).notNull().default(false),
+  // May be drawn more than once a month (a subscription topped up, or held on
+  // two plans): every matching charge is the expense's, on whatever day, and a
+  // month is what they add up to. Off, an extra one is an ordinary purchase
+  // (a parking app with a monthly fee and single parkings under the same text).
+  severalPerMonth: integer("several_per_month", { mode: "boolean" }).notNull().default(false),
   // Moved to the next/previous Swedish bank day when the day is a weekend or holiday.
   bankDayRule: text("bank_day_rule", { enum: BANK_DAY_RULES }).notNull().default("none"),
   // Which date of a charge is compared with the schedule: card purchases the

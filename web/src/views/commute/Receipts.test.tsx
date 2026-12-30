@@ -124,7 +124,7 @@ describe("att lägga in ett kvitto", () => {
     expect(callsTo(fetchMock, "POST", "/fuel/fills")).toEqual([]);
   });
 
-  it("warns when litres and price are in each other's fields, and swaps them on request", async () => {
+  it("won't save litres and price in each other's fields, and swaps them on request", async () => {
     renderIt();
     await userEvent.click(await screen.findByRole("button", { name: /Kvitto/ }));
     await userEvent.type(screen.getByLabelText("Liter"), "20,80");
@@ -134,8 +134,7 @@ describe("att lägga in ett kvitto", () => {
     // It adds up either way round, so the sum alone says nothing is wrong.
     expect(screen.getByText(/stämmer med banken/)).toBeInTheDocument();
     expect(plain(screen.getByRole("status").textContent!)).toContain("Liter och literpris ser omkastade ut: 50,00 kr/l är långt från 20,50 kr/l, priset för 8 sep.");
-    // A warning, not a refusal.
-    expect(screen.getByRole("button", { name: "Spara" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Spara" })).toBeDisabled();
 
     await userEvent.click(screen.getByRole("button", { name: "Byt plats" }));
     expect(screen.getByLabelText("Liter")).toHaveValue("50,00");
@@ -145,6 +144,21 @@ describe("att lägga in ett kvitto", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Spara" }));
     await waitFor(() => expect(callsTo(fetchMock, "POST", "/fuel/fills")[0][1]).toMatchObject({ litresE2: 5_000, listPriceOre: 2_080 }));
+    expect(callsTo(fetchMock, "POST", "/fuel/fills")[0][1]).not.toHaveProperty("confirmed");
+  });
+
+  it("saves figures that look swapped once the receipt is said to be right, for just those figures", async () => {
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", { name: /Kvitto/ }));
+    await userEvent.type(screen.getByLabelText("Liter"), "20,50");
+    await userEvent.type(screen.getByLabelText("Literpris"), "50,00");
+    await userEvent.click(screen.getByRole("button", { name: "Kvittot stämmer" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Literpris"), "{backspace}1");
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Literpris"), "{backspace}0");
+    await userEvent.click(screen.getByRole("button", { name: "Spara" }));
+    await waitFor(() => expect(callsTo(fetchMock, "POST", "/fuel/fills")[0][1]).toMatchObject({ litresE2: 2_050, listPriceOre: 5_000, confirmed: true }));
   });
 });
 

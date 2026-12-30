@@ -37,7 +37,7 @@ const age = (b: Balance) =>
  * of it) and the purchases since its period, as far as they have been read.
  */
 const debtText = (d: NonNullable<Balance["debt"]>) =>
-  `${d.invoicePaid ? "fakturan betald" : `${kr(d.unpaid)} kvar på fakturan`} + ${kr(d.since)} köpt sedan ${dm(d.settledTo)}${d.lastPurchase ? ` (inläst t.o.m. ${dm(d.lastPurchase)})` : ""}`;
+  `${d.invoicePaid ? "fakturan betald" : `${kr(d.unpaid)} kvar på fakturan`} + ${kr(d.since)} köpt sedan ${dm(d.settledTo)}${d.lastPurchase ? ` (inläst t.o.m. ${dm(d.lastPurchase)})` : ""}${d.paidSince > 0 ? ` − ${kr(d.paidSince)} betalt sedan dess` : ""}`;
 
 /**
  * Saldon as Wallet cards, stacked: the everyday account dark, savings blue,

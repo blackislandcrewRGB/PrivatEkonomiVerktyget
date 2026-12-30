@@ -880,7 +880,7 @@ describe("Översikt", () => {
   it("a card's worked-out debt says what it rests on", async () => {
     const data = overview();
     data.balances = data.balances.map((b) =>
-      b.id === 3 ? { ...b, balance: -168_000, debt: { amountOre: 168_000, unpaid: 0, since: 168_000, settledTo: "2026-09-04", dueDate: "2026-09-30", invoicePaid: true, lastPurchase: "2026-09-18" } } : b,
+      b.id === 3 ? { ...b, balance: -168_000, debt: { amountOre: 168_000, unpaid: 0, since: 168_000, paidSince: 0, settledTo: "2026-09-04", dueDate: "2026-09-30", invoicePaid: true, lastPurchase: "2026-09-18" } } : b,
     );
     fetchMock = mockApi({ "/categories": [cat(1, "Mat")], "GET /overview": data, "GET /accounts": [] });
     renderOverview();
@@ -889,6 +889,18 @@ describe("Översikt", () => {
     expect(text).toContain("skuld · fakturan betald + 1 680 kr köpt sedan 4/9 (inläst t.o.m. 18/9)");
     expect(within(card as HTMLElement).getByTitle("Uppdatera skulden")).toHaveTextContent("skuld1 680,00 kr");
     expect(text).not.toContain("från fakturan");
+    expect(text).not.toContain("betalt sedan dess");
+  });
+
+  it("says what has been paid since, when later invoices were paid without being read in", async () => {
+    const data = overview();
+    data.balances = data.balances.map((b) =>
+      b.id === 3 ? { ...b, balance: -30_000, debt: { amountOre: 30_000, unpaid: 0, since: 280_000, paidSince: 250_000, settledTo: "2026-07-15", dueDate: "2026-07-28", invoicePaid: true, lastPurchase: "2026-09-18" } } : b,
+    );
+    fetchMock = mockApi({ "/categories": [cat(1, "Mat")], "GET /overview": data, "GET /accounts": [] });
+    renderOverview();
+    const card = (await screen.findByRole("heading", { name: "Swedbank Mastercard Guld" })).closest("[data-balance]")!;
+    expect(card.textContent!.replace(/\s/g, " ")).toContain("2 800 kr köpt sedan 15/7 (inläst t.o.m. 18/9) − 2 500 kr betalt sedan dess");
   });
 
   it("a card whose balance isn't followed shows no amount and can't be updated", async () => {

@@ -64,6 +64,115 @@ describe("recurring income", () => {
     expect(byId(twice.id).recurringIncomeId).toBeNull();
   });
 
+  it("a salary that has changed its bank text isn't suggested as a new one, can't be added as one, and is known by the text from then on", async () => {
+    const { db, app, income } = await withSalary();
+    const { linkRecurring } = await import("../src/recurring/link.js");
+    const { suggestRecurringIncome } = await import("../src/recurring/income.js");
+    const { categoryIdByKey } = await import("../src/db/seed.js");
+    const add = (date: string, amount: number) =>
+      db
+        .insert(transactions)
+        .values({ source: "enable_banking", accountId: espar(db).id, bookingDate: date, descriptionRaw: "EXEMPELBOLAGET AB", descriptionClean: "EXEMPELBOLAGET AB", amount, categoryId: categoryIdByKey(db, "salary")!, fingerprint: `new-${date}` })
+        .returning()
+        .get();
+    const linkedTo = (id: number) => db.select().from(transactions).where(eq(transactions.id, id)).get()!.recurringIncomeId;
+
+    const september = add("2026-09-25", 2450000);
+    linkRecurring(db);
+    expect(linkedTo(september.id)).toBe(income.id);
+    expect(suggestRecurringIncome(db, "2026-09-26")).toEqual([]);
+
+    const twin = { name: "Lön", amount: 2450000, dayOfMonth: 24, accountId: espar(db).id, matchPattern: "EXEMPELBOLAGET AB" };
+    const res = await app.request("/api/recurring-income", json("POST", twin));
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain("hör redan till Lön (den 25:e)");
+    expect(await listIncome(app)).toHaveLength(1);
+    // Another day of the month is another income, and one that is off counts nothing.
+    expect((await app.request("/api/recurring-income", json("POST", { ...twin, name: "Bidrag", dayOfMonth: 10 }))).status).toBe(200);
+    const off = (await (await app.request("/api/recurring-income", json("POST", { ...twin, active: false }))).json()) as { id: number };
+    expect((await app.request(`/api/recurring-income/${off.id}`, json("PATCH", { active: true }))).status).toBe(409);
+    // The one there is can take the new text over.
+    expect((await app.request(`/api/recurring-income/${income.id}`, json("PATCH", { name: "Lönen" }))).status).toBe(200);
+
+    // October is far from the expected amount: the text is enough. A small sum with the same text is not the salary.
+    const extra = add("2026-10-22", 90000);
+    const october = add("2026-10-23", 1990000);
+    linkRecurring(db);
+    expect(linkedTo(extra.id)).toBeNull();
+    expect(linkedTo(october.id)).toBe(income.id);
+  });
+
+  describe("a salary known by its new bank text", () => {
+    async function renamed(amounts: [string, number, string?][]) {
+      const { db, app, income } = await withSalary();
+      const { linkRecurring } = await import("../src/recurring/link.js");
+      const { suggestRecurringIncome } = await import("../src/recurring/income.js");
+      const { categoryIdByKey } = await import("../src/db/seed.js");
+      const add = (date: string, amount: number, text = "EXEMPELBOLAGET AB") => {
+        const row = db
+          .insert(transactions)
+          .values({ source: "enable_banking", accountId: espar(db).id, bookingDate: date, descriptionRaw: text, descriptionClean: text, amount, categoryId: categoryIdByKey(db, "salary")!, fingerprint: `n-${date}-${amount}` })
+          .returning()
+          .get();
+        linkRecurring(db);
+        return row.id;
+      };
+      const ids = amounts.map((a) => add(...a));
+      const linkedTo = (id: number) => db.select().from(transactions).where(eq(transactions.id, id)).get()!.recurringIncomeId;
+      return { db, app, income, ids, add, linkedTo, suggest: (today: string) => suggestRecurringIncome(db, today) };
+    }
+    const patch = (app: ReturnType<typeof createApp>, id: number, body: unknown) => app.request(`/api/recurring-income/${id}`, json("PATCH", body));
+
+    it("keeps its rows when the amount, the day or 'aktiv' is changed", async () => {
+      const { db, app, income, ids, linkedTo, suggest } = await renamed([["2026-09-25", 2450000], ["2026-10-23", 2600000], ["2026-11-25", 2600000]]);
+      await patch(app, income.id, { amount: 2700000 });
+      await patch(app, income.id, { dayOfMonth: 24 });
+      expect(ids.map(linkedTo)).toEqual([income.id, income.id, income.id]);
+      await patch(app, income.id, { active: false });
+      await patch(app, income.id, { active: true });
+      expect(ids.map(linkedTo)).toEqual([income.id, income.id, income.id]);
+      expect(suggest("2026-11-26")).toEqual([]);
+      const twin = { name: "Lön", amount: 2600000, dayOfMonth: 25, accountId: espar(db).id, matchPattern: "EXEMPELBOLAGET AB" };
+      expect((await app.request("/api/recurring-income", json("POST", twin))).status).toBe(409);
+      // Switched off it holds nothing back: another may take the rows.
+      await patch(app, income.id, { active: false });
+      const other = (await (await app.request("/api/recurring-income", json("POST", twin))).json()) as { id: number };
+      expect(ids.map(linkedTo)).toEqual([other.id, other.id, other.id]);
+    });
+
+    it("drops the rows that no longer fit when the day or the text is another", async () => {
+      const { app, income, ids, linkedTo } = await renamed([["2026-09-25", 2450000]]);
+      await patch(app, income.id, { dayOfMonth: 10 });
+      expect(linkedTo(ids[0])).toBeNull();
+    });
+
+    it("a smaller payment with the same text isn't the month's salary, and gives way to it if it was taken for it", async () => {
+      const { income, add, linkedTo } = await renamed([["2026-09-25", 2450000]]);
+      const expenses = add("2026-10-21", 1300000);
+      expect(linkedTo(expenses)).toBeNull();
+      const retro = add("2026-10-22", 1800000);
+      expect(linkedTo(retro)).toBe(income.id);
+      const salary = add("2026-10-23", 2300000);
+      expect([linkedTo(retro), linkedTo(salary)]).toEqual([null, income.id]);
+    });
+
+    it("knows a reference that is new every month by what comes before its digits", async () => {
+      const { income, ids, linkedTo, suggest } = await renamed([["2026-09-25", 2450000, "SWED2609250ABCDE"], ["2026-10-23", 2000000, "SWED2610230FGHIJ"], ["2026-11-25", 2000000, "SWED2611250KLMNO"]]);
+      expect(ids.map(linkedTo)).toEqual([income.id, income.id, income.id]);
+      expect(suggest("2026-11-26")).toEqual([]);
+    });
+  });
+
+  it("two payments from the same payer a few days apart are two incomes", async () => {
+    const { db, app } = await withSalary();
+    const benefit = (date: string, amount: number) =>
+      db.insert(transactions).values({ source: "enable_banking", accountId: espar(db).id, bookingDate: date, descriptionRaw: "FÖRSÄKRINGSKASSAN", descriptionClean: "FÖRSÄKRINGSKASSAN", amount, fingerprint: `fk-${date}` }).run();
+    benefit("2026-09-18", 125000);
+    const base = { accountId: espar(db).id, matchPattern: "FÖRSÄKRINGSKASSAN" };
+    expect((await app.request("/api/recurring-income", json("POST", { ...base, name: "Barnbidrag", amount: 125000, dayOfMonth: 18 }))).status).toBe(200);
+    expect((await app.request("/api/recurring-income", json("POST", { ...base, name: "Föräldrapenning", amount: 900000, dayOfMonth: 22 }))).status).toBe(200);
+  });
+
   it("stores an expected amount per month, and removes it with null", async () => {
     const { app, income } = await withSalary();
     expect((await app.request(`/api/recurring-income/${income.id}/overrides/2026-09`, json("PUT", { amount: 2610000 }))).status).toBe(200);

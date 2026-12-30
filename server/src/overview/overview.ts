@@ -14,7 +14,7 @@ import {
   transactions,
 } from "../db/schema.js";
 import { nearestDue } from "../recurring/link.js";
-import { chargePeriod, expectedAmounts, latestChargeCheck } from "../recurring/amounts.js";
+import { chargePeriod, expectedAmounts, latestChargeCheck, drawnIn, leftToDraw, perPeriod } from "../recurring/amounts.js";
 import { chargeOwnerId, chargeShare, partsByOwner } from "../recurring/parts.js";
 import { nextOccurrence, occurrenceFor } from "../recurring/schedule.js";
 import { lastBankDayOfMonth } from "../calendar/bankDays.js";
@@ -205,7 +205,8 @@ export interface InvoiceStatus {
  * hand, or card payments to the account (from the bank side, otherwise the
  * card's own 'Inbetalning' rows) from the day after the invoice period (a
  * Mastercard invoice is often paid weeks before it is due) up to 3 days after
- * the due date add up to the amount due, give or take 1 kr.
+ * the due date add up to the amount due, give or take 1 kr. Paid later than
+ * that it is still paid: what comes after goes to the oldest debt first.
  */
 export function cardInvoices(db: Db, today: string): InvoiceStatus[] {
   const out: InvoiceStatus[] = [];
@@ -214,18 +215,23 @@ export function cardInvoices(db: Db, today: string): InvoiceStatus[] {
     if (!s) continue;
     const from = s.periodTo ? addDays(s.periodTo, 1) : addDays(s.dueDate, -25);
     const to = addDays(s.dueDate, PAYMENT_DAYS_AFTER_DUE);
-    const inWindow = and(gte(transactions.bookingDate, from), lte(transactions.bookingDate, to), isNull(transactions.deletedAt));
-    const bankSide = db
-      .select({ amount: transactions.amount })
-      .from(transactions)
-      .where(and(inWindow, eq(transactions.counterAccountId, account.id), sql`${transactions.amount} < 0`))
-      .all();
-    const cardSide = db
-      .select({ amount: transactions.amount })
-      .from(transactions)
-      .where(and(inWindow, eq(transactions.accountId, account.id), eq(transactions.isTransfer, true), sql`${transactions.amount} > 0`))
-      .all();
-    const paidAmount = bankSide.length ? bankSide.reduce((a, t) => a - t.amount, 0) : cardSide.reduce((a, t) => a + t.amount, 0);
+    const paidUpTo = (last: string) => {
+      const inWindow = and(gte(transactions.bookingDate, from), lte(transactions.bookingDate, last), isNull(transactions.deletedAt));
+      const bankSide = db
+        .select({ amount: transactions.amount })
+        .from(transactions)
+        .where(and(inWindow, eq(transactions.counterAccountId, account.id), sql`${transactions.amount} < 0`))
+        .all();
+      const cardSide = db
+        .select({ amount: transactions.amount })
+        .from(transactions)
+        .where(and(inWindow, eq(transactions.accountId, account.id), eq(transactions.isTransfer, true), sql`${transactions.amount} > 0`))
+        .all();
+      return bankSide.length ? bankSide.reduce((a, t) => a - t.amount, 0) : cardSide.reduce((a, t) => a + t.amount, 0);
+    };
+    const inTime = paidUpTo(to);
+    const late = !s.paidAt && today > to && inTime < s.amountDue - PAYMENT_TOLERANCE;
+    const paidAmount = late ? Math.min(s.amountDue, paidUpTo(today)) : inTime;
     const byPayment = paidAmount >= s.amountDue - PAYMENT_TOLERANCE;
     out.push({
       statementId: s.id,
@@ -310,13 +316,9 @@ export function upcomingInvoices(db: Db, today: string): UpcomingInvoice[] {
           from = addDays(next.date, 1);
           continue;
         }
-        const drawn = db
-          .select({ id: transactions.id, bookingDate: transactions.bookingDate, transactionDate: transactions.transactionDate, postedDate: transactions.postedDate })
-          .from(transactions)
-          .where(and(eq(transactions.recurringExpenseId, chargeOwnerId(e)), isNull(transactions.deletedAt)))
-          .all()
-          .some((t) => chargePeriod(e, t) === next.period);
-        if (!drawn) expectedFixed += expected(e, next.period);
+        const drawn = drawnIn(db, e, next.period);
+        const want = expected(e, next.period);
+        expectedFixed += drawn.charges ? leftToDraw(e, next.period, drawn.amount, want, today) : want;
         from = addDays(next.date, 1);
       }
     }
@@ -391,7 +393,7 @@ export function expenseOccurrences(db: Db, today: string, payday: string | null,
         amount: transactions.amount,
       })
       .from(transactions)
-      .where(and(eq(transactions.recurringExpenseId, chargeOwnerId(e)), isNull(transactions.deletedAt), gte(transactions.bookingDate, addDays(start, -10))))
+      .where(and(eq(transactions.recurringExpenseId, chargeOwnerId(e)), isNull(transactions.deletedAt), gte(transactions.bookingDate, addDays(start, e.severalPerMonth ? -20 : -10))))
       .all();
     for (const period of months) {
       if (!activeIn(e, period)) continue;
@@ -403,9 +405,11 @@ export function expenseOccurrences(db: Db, today: string, payday: string | null,
       // A yearly expense has one, in its month.
       const dueDate = occurrenceFor(e, period);
       if (!dueDate || dueDate > end) continue;
-      const linked = links.find((t) => chargePeriod(e, t) === period);
+      const linked = perPeriod(e, links.filter((t) => chargePeriod(e, t) === period))[0];
       // Drawn together with others: this expense's share of the charge.
-      const tx = linked ? { id: linked.id, bookingDate: linked.bookingDate, amount: -chargeShare(e, parts, expected, -linked.amount, period) } : null;
+      // One drawn several times a month: the rest of it is still to come.
+      const left = linked ? leftToDraw(e, period, linked.amount, expected(e, period), today) : 0;
+      const tx = linked && !left ? { id: linked.id, bookingDate: linked.bookingDate, amount: -chargeShare(e, parts, expected, -linked.amount, period) } : null;
       // Not drawn that period (paused for a while): no draw to expect.
       if (!tx && skipped.has(`${e.id}|${period}`)) continue;
       const status: ExpenseStatus = tx
@@ -422,7 +426,7 @@ export function expenseOccurrences(db: Db, today: string, payday: string | null,
         name: e.name,
         accountId,
         paymentMethod: e.paymentMethod,
-        amount: expected(e, period),
+        amount: left || expected(e, period),
         dueDate,
         period,
         status,

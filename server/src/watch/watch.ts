@@ -13,7 +13,7 @@ import {
   watchFindings,
   WATCH_KINDS,
 } from "../db/schema.js";
-import { chargePeriod, expectedAmounts } from "../recurring/amounts.js";
+import { chargePeriod, drawnIn, expectedAmounts, leftToDraw, mayGetMore, perPeriod } from "../recurring/amounts.js";
 import { chargeShare, partsByOwner } from "../recurring/parts.js";
 import { accountFor } from "../recurring/changes.js";
 import { nextOccurrence, occurrenceFor, YEARLY_LATE_DAYS } from "../recurring/schedule.js";
@@ -319,7 +319,7 @@ function baselines(db: Db): Map<string, { amount: number; date: string }> {
 
 // ---------- The rules ----------
 
-function priceDrift(db: Db, rows: Row[], since: string): Finding[] {
+function priceDrift(db: Db, rows: Row[], since: string, today: string): Finding[] {
   const out: Finding[] = [];
   const base = baselines(db);
   const expected = expectedAmounts(db);
@@ -362,10 +362,12 @@ function priceDrift(db: Db, rows: Row[], since: string): Finding[] {
       .orderBy(transactions.bookingDate, transactions.id)
       .all();
     const series = `expense:${e.id}`;
-    const hit = check(series, linked.map((t) => ({ id: t.id, date: t.bookingDate, amount: Math.abs(t.amount), accountId: t.accountId })), false);
+    const charges = perPeriod(e, linked);
+    const hit = check(series, charges.map((t) => ({ id: t.id, date: t.bookingDate, amount: Math.abs(t.amount), accountId: t.accountId })), false);
     if (!hit) continue;
     // The expense already says the new amount (changed by hand, or a month planned with its own, like CSN): nothing to accept.
     const period = chargePeriod(e, linked.at(-1)!);
+    if (mayGetMore(e, period, hit.latest.amount, expected(e, period), today)) continue;
     if (Math.abs(chargeShare(e, parts, expected, hit.latest.amount, period) - expected(e, period)) <= 100) continue;
     out.push(driftFinding(series, e.name, hit.latest, hit.ref, { expenseId: e.id }));
   }
@@ -649,14 +651,10 @@ function comingCharges(db: Db, today: string): Finding[] {
     const left = daysBetween(today, next.date);
     if (left > days) continue;
     // Already drawn for that period, or ticked off by hand: nothing to warn about.
-    const charged = db
-      .select({ bookingDate: transactions.bookingDate, transactionDate: transactions.transactionDate, postedDate: transactions.postedDate })
-      .from(transactions)
-      .where(and(eq(transactions.recurringExpenseId, e.id), isNull(transactions.deletedAt)))
-      .all()
-      .some((t) => chargePeriod(e, t) === next.period);
-    if (charged || marks.has(`${e.id}|${next.period}`)) continue;
-    const amount = expected(e, next.period);
+    const drawn = e.partOfId === null ? drawnIn(db, e, next.period) : { amount: 0, charges: 0 };
+    const want = expected(e, next.period);
+    const amount = drawn.charges ? leftToDraw(e, next.period, drawn.amount, want, today) : want;
+    if (!amount || marks.has(`${e.id}|${next.period}`)) continue;
     const when = left === 0 ? "i dag" : left === 1 ? "i morgon" : `om ${left} dagar`;
     out.push({
       key: `charge_coming:${e.id}:${next.period}`,
@@ -832,7 +830,7 @@ export function findings(db: Db, today: string): Finding[] {
   const since = addDays(today, -(WATCH_DAYS - 1));
   const rows = purchases(db);
   const all = [
-    ...(on.price_drift ? priceDrift(db, rows, since) : []),
+    ...(on.price_drift ? priceDrift(db, rows, since, today) : []),
     ...(on.double_charge ? doubleCharges(db, rows, since) : []),
     ...(on.unusual_amount ? unusualAmounts(rows, since) : []),
     ...(on.new_merchant ? newMerchants(rows, since) : []),

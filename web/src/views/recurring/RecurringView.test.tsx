@@ -63,6 +63,7 @@ function expense(id: number, name: string, over: Partial<RecurringExpense> = {})
     lastPeriod: null,
     skippedPeriods: [],
     remindBeforeCharge: false,
+    severalPerMonth: false,
     billingCycle: "monthly",
     yearlyAvailable: false,
     boundUntil: null,
@@ -525,6 +526,23 @@ describe("Fasta utgifter", () => {
 
     await userEvent.click(within(panel).getByRole("button", { name: "Markera betald" }));
     await waitFor(() => expect(callsTo(fetchMock, "PUT", `/recurring-expenses/2/marks/${MONTH}`)).toEqual([[`/api/recurring-expenses/2/marks/${MONTH}`, { paid: true }]]));
+  });
+
+  it("may be drawn several times a month: a tick under Dragningar", async () => {
+    renderView();
+    await userEvent.click(await screen.findByText("Spotify"));
+    const panel = await screen.findByRole("dialog", { name: "Spotify" });
+    await userEvent.click(within(panel).getByRole("checkbox", { name: "Kan dras flera gånger i månaden" }));
+    await waitFor(() => expect(callsTo(fetchMock, "PATCH", "/recurring-expenses/3").at(-1)?.[1]).toEqual({ severalPerMonth: true }));
+  });
+
+  it("an expense others are drawn with has no tick for several draws a month", async () => {
+    expenses = expenses.map((e) => (e.id === 3 ? { ...e, partNames: ["Mobil"] } : e));
+    renderView();
+    await userEvent.click(await screen.findByText("Spotify"));
+    const panel = await screen.findByRole("dialog", { name: "Spotify" });
+    expect(within(panel).getByText("Säg till innan den dras")).toBeInTheDocument();
+    expect(within(panel).queryByText("Kan dras flera gånger i månaden")).toBeNull();
   });
 
   it("moved to another card: the one before up to a month, which can be changed or undone", async () => {

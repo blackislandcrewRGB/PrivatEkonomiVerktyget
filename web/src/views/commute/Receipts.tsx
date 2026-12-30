@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { getJson, sendJson, type FuelFill, type FuelFillMissing, type FuelPrice } from "../../api";
+import { ApiError, getJson, sendJson, type FuelFill, type FuelFillMissing, type FuelPrice } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/Card";
 import { cn } from "../../lib/cn";
@@ -20,8 +20,8 @@ import { looksSwapped, priceNear } from "./swap";
  * price times litres less the discount has to be the amount the bank charged.
  * A mistyped litre count is then a red line in the form, not a consumption
  * figure nobody can explain later. Litres and price in each other's fields add
- * up all the same, so that is checked against the entered prices (swap.ts) and
- * only warned about: the receipt is the one that knows.
+ * up all the same, so that is checked against the entered prices (swap.ts), and
+ * nothing is saved until they are swapped or the receipt is said to be right.
  */
 
 const kr = (ore: number) => `${(ore / 100).toLocaleString("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr`;
@@ -161,6 +161,9 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
   const [price, setPrice] = useState("");
   const [discount, setDiscount] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The figures said to be right although they look swapped, and those the server found swapped (it also knows the national average). */
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
 
   const litresE2 = Math.round(num(litre) * 100);
   const listPriceOre = Math.round(num(price) * 100);
@@ -177,7 +180,10 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
   const fits = off !== null && Math.abs(off) <= 2;
   const paid = numbers ? Math.round((purchase.amountOre * 100) / litresE2) : null;
   const known = priceNear(prices, date);
-  const swapped = numbers && looksSwapped(litresE2, listPriceOre, known?.price ?? null);
+  const figures = `${date}|${litresE2}|${listPriceOre}`;
+  const unlike = numbers && looksSwapped(litresE2, listPriceOre, known?.price ?? null);
+  const swapped = numbers && confirmed !== figures && (unlike || refused === figures);
+  const ready = fits && !swapped && !busy;
 
   const swap = () => {
     setLitre(price);
@@ -195,10 +201,12 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
         amountOre: purchase.amountOre,
         transactionId: purchase.id,
         station: purchase.description,
+        ...(confirmed === figures ? { confirmed: true } : {}),
       });
       onSaved();
     } catch (e) {
-      onError(e);
+      if (e instanceof ApiError && e.code === "swapped") setRefused(figures);
+      else onError(e);
     } finally {
       setBusy(false);
     }
@@ -209,7 +217,7 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
       className="mt-2 space-y-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (fits && !busy) void save();
+        if (ready) void save();
       }}
     >
       <div className="flex flex-wrap items-end gap-2">
@@ -229,7 +237,7 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
           Rabatt
           <input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="10,00" aria-label="Rabatt" className={cn(input, "mt-0.5 block w-24 text-right")} />
         </label>
-        <Button size="sm" type="submit" disabled={!fits || busy} className="h-8 rounded-[9px] border-0 bg-accent px-3.5 text-[13px] font-semibold text-white hover:bg-accent-hover">
+        <Button size="sm" type="submit" disabled={!ready} className="h-8 rounded-[9px] border-0 bg-accent px-3.5 text-[13px] font-semibold text-white hover:bg-accent-hover">
           Spara
         </Button>
       </div>
@@ -253,11 +261,14 @@ function FillForm({ purchase, prices, onSaved, onError }: { purchase: FuelFillMi
       {swapped && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[9px] bg-caution-soft px-2.5 py-1.5 text-[12px] text-caution-text">
           <span className="min-w-0 flex-1 basis-56">
-            Liter och literpris ser omkastade ut: {perLitre(listPriceOre)} är {known ? `långt från ${perLitre(known.price)}, priset för ${dm(known.date)}` : "mer än diesel brukar kosta"}. Sparas det så
-            används priset inte som dieselpris.
+            Liter och literpris ser omkastade ut: {perLitre(listPriceOre)} är {unlike && known ? `långt från ${perLitre(known.price)}, priset för ${dm(known.date)}` : "långt från vad diesel brukar kosta"}. Byt plats på dem för att
+            kunna spara.
           </span>
           <button type="button" onClick={swap} className="font-semibold hover:underline">
             Byt plats
+          </button>
+          <button type="button" onClick={() => setConfirmed(figures)} className="hover:underline">
+            Kvittot stämmer
           </button>
         </p>
       )}

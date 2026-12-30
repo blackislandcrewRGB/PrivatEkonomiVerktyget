@@ -38,7 +38,7 @@ export function fuelRoutes(db: Db) {
     try {
       return Response.json(await run());
     } catch (e) {
-      if (e instanceof FuelError) return Response.json({ error: e.message }, { status: 400 });
+      if (e instanceof FuelError) return Response.json({ error: e.message, ...(e.code ? { code: e.code } : {}) }, { status: 400 });
       throw e;
     }
   };
@@ -130,6 +130,7 @@ export function fuelRoutes(db: Db) {
         transactionId: b.transactionId == null ? null : Number(b.transactionId),
         station: b.station == null ? null : String(b.station),
         note: b.note == null ? null : String(b.note),
+        confirmed: b.confirmed === true,
       });
     }),
   );

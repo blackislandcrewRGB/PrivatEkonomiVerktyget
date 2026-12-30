@@ -4,6 +4,7 @@ import { accounts, recurringIncome, transactions } from "../db/schema.js";
 import { categoryIdByKey } from "../db/seed.js";
 import { merchantText } from "../categorize/counterparty.js";
 import { todayLocal } from "../overview/dates.js";
+import { DAY_TOLERANCE, likeAmount, nearestDue, patternMatches } from "./link.js";
 
 export interface IncomeSuggestion {
   name: string;
@@ -20,8 +21,10 @@ const MAX_AGE_DAYS = 62;
 /**
  * Suggests a recurring 'Lön' per account from its three latest salary rows:
  * average amount and the most common booking day. Only for accounts with a
- * recent salary and no active recurring income already matching it. Never
- * saved automatically; the user confirms.
+ * recent salary and no active recurring income already matching it, by its
+ * text or by one of the rows being linked to it: a salary that comes with a
+ * new bank text is still the one there is, and a second income for it would
+ * count it twice in every forecast. Never saved automatically; the user confirms.
  */
 export function suggestRecurringIncome(db: Db, today: string = todayLocal()): IncomeSuggestion[] {
   const salaryCategory = categoryIdByKey(db, "salary");
@@ -50,7 +53,9 @@ export function suggestRecurringIncome(db: Db, today: string = todayLocal()): In
 
     const pattern = merchantText(rows[0].descriptionClean).toLocaleUpperCase("sv");
     const covered = incomes.some(
-      (i) => i.accountId === account.id && i.matchPattern && rows[0].descriptionClean.toLocaleUpperCase("sv").includes(i.matchPattern.toLocaleUpperCase("sv")),
+      (i) =>
+        rows.some((r) => r.recurringIncomeId === i.id) ||
+        (i.accountId === account.id && i.matchPattern && rows[0].descriptionClean.toLocaleUpperCase("sv").includes(i.matchPattern.toLocaleUpperCase("sv"))),
     );
     if (covered) continue;
 
@@ -72,4 +77,30 @@ export function suggestRecurringIncome(db: Db, today: string = todayLocal()): In
     });
   }
   return out;
+}
+
+/** How many of an income's latest payments say what it looks like now. */
+const LATEST = 3;
+
+/**
+ * The active income that already has the payments a new (or changed) one
+ * would match: same account, near its day, about its amount, and its pattern in
+ * the text of one of the latest rows linked to the other. Two of them would
+ * each expect the same money every month. The amount tells two payments from
+ * the same payer a few days apart (barnbidrag and föräldrapenning).
+ */
+export function incomeAlreadyThere(db: Db, income: { accountId: number | null; amount: number; dayOfMonth: number; matchPattern: string | null }, exceptId?: number) {
+  if (!income.matchPattern) return null;
+  for (const other of db.select().from(recurringIncome).where(eq(recurringIncome.active, true)).all()) {
+    if (other.id === exceptId) continue;
+    const latest = db
+      .select({ accountId: transactions.accountId, amount: transactions.amount, bookingDate: transactions.bookingDate, text: transactions.descriptionClean })
+      .from(transactions)
+      .where(and(eq(transactions.recurringIncomeId, other.id), isNull(transactions.deletedAt)))
+      .orderBy(desc(transactions.bookingDate), desc(transactions.id))
+      .limit(LATEST)
+      .all();
+    if (latest.some((t) => t.accountId === income.accountId && likeAmount(t.amount, income.amount) && patternMatches(income.matchPattern, t.text) && nearestDue(t.bookingDate, income.dayOfMonth).distance <= DAY_TOLERANCE)) return other;
+  }
+  return null;
 }

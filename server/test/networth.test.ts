@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { accounts, manualBalances, recurringExpenses, recurringIncome, statements, transactions } from "../src/db/schema.js";
 import { createApp } from "../src/app.js";
 import { balanceSheet, cardDebts } from "../src/networth/networth.js";
-import { buildOverview } from "../src/overview/overview.js";
+import { buildOverview, cardInvoices } from "../src/overview/overview.js";
 import {
   ManualBalanceError,
   createManualBalance,
@@ -251,6 +251,80 @@ describe("kortskulden", () => {
       { payDate: "2026-09-25", amountOre: 130_000 },
       { payDate: "2026-10-25", amountOre: 25_000 },
     ]);
+  });
+
+  describe("when later invoices are paid without having been read in", () => {
+    /** An invoice to 15/7, and 1 000 kr bought and paid in each of the two periods after it. */
+    function norwegian(db: Db, opts: { paidAt?: string } = {}) {
+      const card = accountId(db, "Bank Norwegian");
+      const bank = accountId(db, "Swedbank Privatkonto");
+      db.insert(statements).values({ accountId: card, periodFrom: "2026-06-16", periodTo: "2026-07-15", dueDate: "2026-07-28", amountDue: 400_000, source: "pdf", paidAt: opts.paidAt ?? null }).run();
+      const pay = (date: string, amount: number) => tx(db, { accountId: bank, date, amount: -amount, isTransfer: true, counterAccountId: card });
+      for (const [date, amount] of [["2026-07-20", 100_000], ["2026-08-20", 150_000], ["2026-09-17", 30_000]] as const) tx(db, { accountId: card, date, amount: -amount });
+      return { card, pay };
+    }
+    const debtOf = (db: Db, on = "2026-09-26") => cardDebts(db, on).find((d) => d.name.includes("Norwegian"))!;
+
+    it("takes their payments off the debt, and off the earliest purchases", () => {
+      const db = freshDb({ seeded: true });
+      const { card, pay } = norwegian(db);
+      pay("2026-07-27", 400_000);
+      pay("2026-08-25", 100_000);
+      expect(debtOf(db, "2026-09-20").amountOre).toBe(180_000);
+      pay("2026-09-25", 150_000);
+      const debt = debtOf(db);
+      expect(debt.amountOre).toBe(30_000);
+      expect(plain(debt.basis)).toBe("fakturan 28/7 är betald, 2 800 kr köpt sedan 15/7, 2 500 kr betalt sedan dess");
+      expect(debt.payments).toEqual([{ payDate: "2026-10-25", amountOre: 30_000 }]);
+      expect(buildOverview(db, "2026-09-26").balances.find((b) => b.id === card)).toMatchObject({ balance: -30_000, debt: { paidSince: 250_000 } });
+      // The card's own rows of the same payments are not paid twice.
+      for (const [date, amount] of [["2026-07-28", 400_000], ["2026-08-26", 100_000], ["2026-09-26", 150_000]] as const) tx(db, { accountId: card, date, amount, isTransfer: true });
+      expect(debtOf(db).amountOre).toBe(30_000);
+    });
+
+    it("an invoice ticked off by hand has none of them", () => {
+      const db = freshDb({ seeded: true });
+      const { pay } = norwegian(db, { paidAt: "2026-07-28T08:00:00.000Z" });
+      pay("2026-08-25", 100_000);
+      pay("2026-09-25", 150_000);
+      expect(debtOf(db).amountOre).toBe(30_000);
+    });
+
+    it("an invoice paid too late is paid, and its payment is not another's", () => {
+      const db = freshDb({ seeded: true });
+      const { pay } = norwegian(db);
+      pay("2026-08-10", 400_000);
+      const debt = debtOf(db);
+      expect(debt.amountOre).toBe(280_000);
+      expect(debt.basis).toContain("är betald");
+      // And everywhere else: not a bill that fell due and wasn't paid.
+      expect(cardInvoices(db, "2026-08-05").find((i) => i.accountName.includes("Norwegian"))).toMatchObject({ status: "unpaid" });
+      expect(cardInvoices(db, "2026-09-26").find((i) => i.accountName.includes("Norwegian"))).toMatchObject({ status: "paid", paidAmount: 400_000 });
+    });
+
+    it("a payment covers only what had been bought by then", () => {
+      const db = freshDb({ seeded: true });
+      const { pay } = norwegian(db);
+      pay("2026-07-27", 400_000);
+      // Purchases that aren't read in: 9 000 kr paid in August, of which the tool knows 1 000 + 1 500.
+      pay("2026-08-25", 900_000);
+      expect(debtOf(db)).toMatchObject({ amountOre: 30_000, payments: [{ amountOre: 30_000 }] });
+    });
+
+    it("an invoice ticked off by hand and drawn late with a fee on top is one payment", () => {
+      const db = freshDb({ seeded: true });
+      const { pay } = norwegian(db, { paidAt: "2026-07-28T08:00:00.000Z" });
+      pay("2026-08-03", 406_000);
+      expect(debtOf(db).amountOre).toBe(274_000);
+    });
+
+    it("a payment for purchases that haven't been read in never makes the debt negative", () => {
+      const db = freshDb({ seeded: true });
+      const { pay } = norwegian(db);
+      pay("2026-07-27", 400_000);
+      pay("2026-09-25", 900_000);
+      expect(debtOf(db)).toMatchObject({ amountOre: 0, payments: [] });
+    });
   });
 
   it("says a debt is unknown rather than calling it zero", () => {

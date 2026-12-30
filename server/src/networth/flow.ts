@@ -1,6 +1,7 @@
 import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { transactions } from "../db/schema.js";
+import { recurringExpenses, transactions } from "../db/schema.js";
+import { perPeriod } from "../recurring/amounts.js";
 import { fixedVariable } from "../analysis/analysis.js";
 import { savingsByMonth } from "../savings/savings.js";
 import { addMonths, monthOf } from "../overview/dates.js";
@@ -104,7 +105,7 @@ export function csnProgress(db: Db, today: string): CsnProgress | null {
     row.recurringExpenseId === null
       ? []
       : db
-          .select({ amount: transactions.amount })
+          .select({ amount: transactions.amount, bookingDate: transactions.bookingDate, transactionDate: transactions.transactionDate, postedDate: transactions.postedDate })
           .from(transactions)
           .where(
             and(
@@ -116,11 +117,14 @@ export function csnProgress(db: Db, today: string): CsnProgress | null {
             ),
           )
           .all();
+  // Several charges in a month are one month's payment.
+  const loan = row.recurringExpenseId === null ? undefined : db.select().from(recurringExpenses).where(eq(recurringExpenses.id, row.recurringExpenseId)).get();
+  const draws = loan ? perPeriod(loan, charges).length : charges.length;
   const paidThisYearOre = charges.reduce((s, t) => s - t.amount, 0);
   // The rate the loan is actually being paid down with, not the standing
   // amount on the expense: CSN varies over the year, and the average of what
   // has really been drawn is what 'current rate' means.
-  const rateOre = charges.length > 0 ? Math.round(paidThisYearOre / charges.length) : null;
+  const rateOre = charges.length > 0 ? Math.round(paidThisYearOre / draws) : null;
   const monthsLeft = rateOre && rateOre > 0 ? Math.ceil(now.amountOre / rateOre) : null;
 
   return {

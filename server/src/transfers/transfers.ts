@@ -129,12 +129,20 @@ export function pairTransfers(db: Db): number {
   return pairs;
 }
 
+/** Unreferenced transfers are looked for this many days before the newest rows: a side that came alone may get its other half later. */
+const UNREFERENCED_LOOKBACK_DAYS = 14;
+
 /**
  * Transfers between my own bank accounts that carry no account number (the
- * bank's API may leave it out, where the file had it in 'Referens'): a new row
+ * bank's API may leave it out, where the file had it in 'Referens'): a row
  * and a row on another of my bank accounts with the opposite amount, within a
- * day, the same text, neither linked to an account yet, and only one such
- * row. Both get each other's account and become own transfers (rows edited by
+ * day, the same text, neither linked to an account yet. The same amount moved
+ * twice in a day gives two of each: they pair one to one, closest date first,
+ * as long as both sides have equally many. More on one side than the other, or
+ * a match on two accounts, is left alone: which one it is can't be told.
+ * Called with the ids just brought in; goes through what is still loose from
+ * two weeks before them, so rows left over from an earlier sync pair as well.
+ * Both get each other's account and become own transfers (rows edited by
  * hand only get the account), then pair as usual.
  */
 export function pairUnreferencedTransfers(db: Db, ids: readonly number[], normalize: (s: string) => string): number {
@@ -142,8 +150,9 @@ export function pairUnreferencedTransfers(db: Db, ids: readonly number[], normal
   const bankIds = new Set(db.select().from(accounts).where(eq(accounts.kind, "bank")).all().map((a) => a.id));
   const categoryById = new Map(db.select().from(categories).all().map((c) => [c.id, c]));
   const ownTransferId = categoryIdByKey(db, "own_transfer") ?? null;
-  const loose = sql`${transactions.counterRef} is null and ${transactions.counterAccountId} is null and ${transactions.transferPairId} is null and ${transactions.deletedAt} is null`;
-  const mark = (r: typeof transactions.$inferSelect, counterAccountId: number) => {
+  type Row = typeof transactions.$inferSelect;
+  const dayOf = (date: string) => Date.parse(date) / 86_400_000;
+  const mark = (r: Row, counterAccountId: number) => {
     const edited = r.manuallyEditedAt !== null || r.categorySource === "manual";
     const hasTransferCategory = r.categoryId !== null && !!categoryById.get(r.categoryId)?.isTransfer;
     db.update(transactions)
@@ -155,26 +164,30 @@ export function pairUnreferencedTransfers(db: Db, ids: readonly number[], normal
       .where(eq(transactions.id, r.id))
       .run();
   };
+
+  const first = Math.min(...ids.map((id) => db.select({ date: transactions.bookingDate }).from(transactions).where(eq(transactions.id, id)).get()).map((r) => (r ? dayOf(r.date) : Infinity)));
+  const all = db
+    .select()
+    .from(transactions)
+    .where(and(isNull(transactions.counterRef), isNull(transactions.counterAccountId), isNull(transactions.transferPairId), isNull(transactions.deletedAt)))
+    .orderBy(asc(transactions.bookingDate), asc(transactions.id))
+    .all()
+    .filter((r) => r.accountId !== null && bankIds.has(r.accountId));
+  const day = (r: Row) => dayOf(r.bookingDate);
+  const loose = all.filter((r) => day(r) >= first - UNREFERENCED_LOOKBACK_DAYS);
+
+  const done = new Set<number>();
   let marked = 0;
-  for (const id of ids) {
-    const r = db.select().from(transactions).where(and(eq(transactions.id, id), loose)).get();
-    if (!r || r.accountId === null || !bankIds.has(r.accountId)) continue;
-    const others = db
-      .select()
-      .from(transactions)
-      .where(
-        and(
-          loose,
-          eq(transactions.amount, -r.amount),
-          sql`${transactions.accountId} != ${r.accountId}`,
-          sql`abs(julianday(${transactions.bookingDate}) - julianday(${r.bookingDate})) <= 1`,
-        ),
-      )
-      .all()
-      .filter((o) => o.accountId !== null && bankIds.has(o.accountId) && normalize(o.descriptionClean) === normalize(r.descriptionClean));
-    if (others.length !== 1) continue;
-    mark(r, others[0].accountId!);
-    mark(others[0], r.accountId);
+  for (const r of loose) {
+    if (done.has(r.id)) continue;
+    const alike = loose.filter((o) => !done.has(o.id) && Math.abs(day(o) - day(r)) <= 1 && normalize(o.descriptionClean) === normalize(r.descriptionClean));
+    const others = alike.filter((o) => o.accountId !== r.accountId && o.amount === -r.amount);
+    const own = alike.filter((o) => o.accountId === r.accountId && o.amount === r.amount);
+    if (!others.length || others.length !== own.length || new Set(others.map((o) => o.accountId)).size !== 1) continue;
+    const other = others.reduce((a, b) => (Math.abs(day(b) - day(r)) < Math.abs(day(a) - day(r)) ? b : a));
+    mark(r, other.accountId!);
+    mark(other, r.accountId!);
+    done.add(r.id).add(other.id);
     marked++;
   }
   if (marked) pairTransfers(db);
